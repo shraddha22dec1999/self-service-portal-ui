@@ -1,0 +1,50 @@
+export interface ApprovalStep {
+  level: string;
+  assignees: string[];
+  delegatedFrom: string | null;
+  decision: "APPROVED" | "REJECTED" | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  comment: string | null;
+  /** Why the approver changed: delegation or escalation. */
+  note: string | null;
+  current: boolean;
+}
+
+export type RequestStatus = "PENDING_APPROVAL" | "PROVISIONING" | "ACTIVE" | "REJECTED" | "CANCELLED" | "FAILED";
+
+export interface PortalRequest {
+  id: string;
+  catalogueId: string;
+  catalogueName: string | null;
+  capability: string;
+  risk: string | null;
+  option: string;
+  requester: string;
+  backupOwner: string;
+  justification: string;
+  permanent: boolean;
+  months: number;
+  days: number;
+  status: RequestStatus;
+  createdAt: string;
+  decidedAt: string | null;
+  opaPath: string | null;
+  steps: ApprovalStep[];
+}
+
+export interface CreateRequestInput {
+  catalogueId: string;
+  capability: string;
+  option: string;
+  justification: string;
+  backupOwner: string;
+  permanent: boolean;
+  months: number;
+  days: number;
+  /** Only for OPA configuration changes. */
+  opaPath?: string;
+  opaValue?: unknown;
+}
+
+export type Scope = "mine" | "approvals" | "decided" | "involved" | "all";
