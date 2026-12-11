@@ -14,12 +14,7 @@ import { requestApi } from "../modules/request/api";
  * Sign-in. In production the BFF checks an SSO (OIDC) token. Locally there is no identity
  * provider, so the demo picker chooses which sample person the BFF sees as X-User.
  */
-export function Login({ onSignIn, busy, error, demoLimited }: {
-  onSignIn: (id: string) => void;
-  busy: boolean;
-  error: string;
-  demoLimited: boolean;
-}) {
+export function Login({ onSignIn, busy, error }: { onSignIn: (id: string) => void; busy: boolean; error: string }) {
   const [id, setId] = useState(people[0].id);
   return (
     <div className="login">
@@ -34,32 +29,21 @@ export function Login({ onSignIn, busy, error, demoLimited }: {
             <li>What you see is decided by policy (OPA), not by hand</li>
           </ul>
         </div>
-        <div>
-          <div className="mut" style={{ color: "#8d8d8d", fontSize: 12 }}>Internal use only</div>
-          {demoLimited && (
-            <p className="demo-limited login-demo" role="status">
-              Free demo: Kafka-dependent audit, notifications, and provisioning are disabled. Data may reset after idle restarts.
-            </p>
-          )}
-        </div>
+        <div className="mut" style={{ color: "#8d8d8d", fontSize: 12 }}>Internal use only</div>
       </aside>
       <main className="lc">
         <div className="lbox">
-          <h2>{demoLimited ? "Protected demo" : "Choose a demo identity"}</h2>
-          <p className="mut">
-            {demoLimited
-              ? "The browser will ask for the shared demo password before opening the portal."
-              : "Select a sample identity to preview the role-based portal."}
-          </p>
+          <h2>Sign in</h2>
+          <p className="mut">Use your company single sign-on. There is no separate password.</p>
           <button className="btn" disabled={busy} onClick={() => onSignIn(id)}>
-            {busy ? <><span className="spin" /> Signing in...</> : "Continue"}
+            {busy ? <><span className="spin" /> Signing in...</> : "Continue with Mishcon SSO"}
           </button>
           {error && <div className="err" role="alert">{error}</div>}
-          <div className="or">Select a demo identity</div>
+          <div className="or">Demo only: who SSO signs in</div>
           <select className="fld" value={id} onChange={(e) => setId(e.target.value)} aria-label="Demo identity">
             {people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.title}</option>)}
           </select>
-          <p className="fine">The selected sample identity is sent to the BFF as X-User; this identity picker is not single sign-on. OPA decides your role, the catalogues you see and the menus you get.</p>
+          <p className="fine">Local development has no identity provider: the person you pick is sent to the BFF as X-User. With SSO on, the BFF takes the user from the OpenID Connect token instead. After sign-in, OPA decides your role, the catalogues you see and the menus you get.</p>
         </div>
       </main>
     </div>
