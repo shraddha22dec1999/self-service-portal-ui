@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { getErrorMessage } from "../../core/format";
+import { fmt, getErrorMessage } from "../../core/format";
 import { displayUser } from "../../core/identity";
 import { usePortal } from "../../core/portal";
-import { Brand, DeptLogo, Empty, ErrorNote, FieldError, Icon, Modal, RiskBadge } from "../../core/ui";
+import { DeptLogo, Empty, ErrorNote, FieldError, Icon, Modal, RiskBadge } from "../../core/ui";
 import { OPA_KINDS } from "../request/OpaFields";
 import { RequestModal } from "../request/RequestModal";
+import { StatusBadge } from "../request/parts";
 import { catalogueApi } from "./api";
 import { GOVERNANCE_CATALOGUE, OPA_CAPABILITY, type Capability, type Catalogue, type Risk } from "./types";
 
@@ -59,26 +60,77 @@ function AddTile({ label, onClick }: { label: string; onClick: () => void }) {
 function CatalogHome() {
   const { me, data, go, canNav } = usePortal();
   const [q, setQ] = useState("");
+  const [department, setDepartment] = useState("All teams");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [pick, setPick] = useState<Pick | null>(null);
   const query = q.trim().toLowerCase();
+  const departments = [...new Set(data.catalogues.map((catalogue) => catalogue.department))].sort();
+  const visibleCatalogues = data.catalogues.filter((catalogue) => department === "All teams" || catalogue.department === department);
   const hits = query
     ? data.catalogues.flatMap((c) => c.capabilities
-      .filter((a) => `${a.name} ${a.description} ${a.options.join(" ")} ${c.name}`.toLowerCase().includes(query))
+      .filter((a) => (department === "All teams" || c.department === department)
+        && `${a.name} ${a.description} ${a.options.join(" ")} ${c.name} ${c.department}`.toLowerCase().includes(query))
       .map((a) => ({ c, a })))
     : [];
+  const quickPicks = data.catalogues.flatMap((catalogue) => {
+    const capability = catalogue.capabilities.find((item) => item.options.length > 0);
+    return capability ? [{ catalogue, capability, option: capability.options[0], optionIndex: 0 }] : [];
+  }).slice(0, 3);
+  const openRequests = data.mine.filter((request) => ["PENDING_APPROVAL", "ACTIVE", "PROVISIONING"].includes(request.status)).length;
+  const unreadNotifications = data.notifications.filter((notification) => !notification.read).length;
+  const recentRequests = [...data.mine]
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 5);
 
   return (
     <>
       <section className="hero">
-        <Brand size={46} />
-        <h1>Everything you need, all in one place.</h1>
-        <p className="hl">Your workplace services, made simple.</p>
+        <div className="eyebrow">YOUR WORKSPACE, CONNECTED</div>
+        <div className="hero-heading">
+          <h1>Service catalogue</h1>
+          <button className="btn request-start" onClick={() => setPickerOpen(true)}><Icon name="plus" size={17} />New request</button>
+        </div>
+        <p className="workspace-subtitle">Browse the services available to you and raise requests through your existing approval workflow.</p>
         <div className="search">
           <Icon name="search" size={20} />
           <input type="search" placeholder="Search for a service or access..." value={q} onChange={(e) => setQ(e.target.value)}
             autoComplete="off" aria-label="Search for a service or access" />
         </div>
       </section>
+      <section className="overview" aria-label="Workspace summary">
+        <div className="stat"><span className="stat-label">Available catalogues</span><strong className="stat-value">{data.catalogues.length}</strong><span className="stat-note">Visible to your account</span></div>
+        <div className="stat"><span className="stat-label">My open requests</span><strong className="stat-value">{openRequests}</strong><span className="stat-note">Pending or in progress</span></div>
+        <div className="stat"><span className="stat-label">Awaiting my approval</span><strong className="stat-value">{data.approvals.length}</strong><span className="stat-note">Needs your attention</span></div>
+        <div className="stat"><span className="stat-label">Unread notifications</span><strong className="stat-value">{unreadNotifications}</strong><span className="stat-note">New updates</span></div>
+      </section>
+      {!query && quickPicks.length > 0 && (
+        <section className="quick-section" aria-labelledby="quick-title">
+          <div className="section-heading">
+            <div><h2 id="quick-title">Quick access</h2><p>Start with a service available in your catalogues.</p></div>
+          </div>
+          <div className="quick-grid">
+            {quickPicks.map(({ catalogue, capability, option, optionIndex }) => (
+              <button className="quick-card" key={`${catalogue.id}-${capability.id}-${optionIndex}`}
+                onClick={() => setPick({ catalogue, capability, optionIndex })}>
+                <span className="quick-icon"><Icon name="plus" size={18} /></span>
+                <span className="quick-copy"><b>{option}</b><small>{catalogue.name} · {capability.name}</small></span>
+                <Icon name="chev" size={16} />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <div className="catalog-toolbar">
+        <div className="catalog-filters" role="group" aria-label="Filter catalogues by department">
+          {["All teams", ...departments].map((item) => (
+            <button key={item} className={`catalog-filter ${department === item ? "selected" : ""}`}
+              aria-pressed={department === item} onClick={() => setDepartment(item)}>{item}</button>
+          ))}
+        </div>
+        <span className="catalog-count">{query
+          ? `${hits.length} ${hits.length === 1 ? "service" : "services"}`
+          : `${visibleCatalogues.length} ${visibleCatalogues.length === 1 ? "catalogue" : "catalogues"}`}</span>
+      </div>
       {query ? (
         <>
           <p className="sub" style={{ margin: "4px 0 12px" }}>{hits.length} result{hits.length === 1 ? "" : "s"} across catalogues you can see</p>
@@ -88,21 +140,68 @@ function CatalogHome() {
           </div>
         </>
       ) : (
-        <div className="grid">
-          {data.catalogues.map((c) => (
-            <article key={c.id} className="card cat" tabIndex={0} role="link" aria-label={`Open ${c.name}`}
-              onClick={() => go({ page: "catalog", catalogueId: c.id })}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go({ page: "catalog", catalogueId: c.id }))}>
-              <div className="ct"><span className="dept"><DeptLogo dept={c.department} size={20} />{c.department}</span></div>
-              <h3>{c.name}</h3>
-              <div className="sub">{c.businessUnit} services</div>
-              <ul className="pts">{c.capabilities.slice(0, 3).map((a) => <li key={a.id}>{a.name}</li>)}</ul>
-              <div className="cf"><span>{c.capabilities.length} capabilities</span><span className="lnk">Explore catalogue &rarr;</span></div>
-            </article>
+        <>
+          <div className="grid">
+            {visibleCatalogues.map((c) => (
+              <article key={c.id} className="card cat" tabIndex={0} role="link" aria-label={`Open ${c.name}`}
+                onClick={() => go({ page: "catalog", catalogueId: c.id })}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go({ page: "catalog", catalogueId: c.id }))}>
+                <div className="ct"><span className="dept"><DeptLogo dept={c.department} size={20} />{c.department}</span></div>
+                <h3>{c.name}</h3>
+                <div className="sub">{c.businessUnit} services</div>
+                <ul className="pts">{c.capabilities.slice(0, 3).map((a) => <li key={a.id}>{a.name}</li>)}</ul>
+                <div className="cf"><span>{c.capabilities.length} capabilities</span><span className="lnk">Explore catalogue &rarr;</span></div>
+              </article>
+            ))}
+            {data.catalogues.length === 0 && <Empty title="No catalogues to show">OPA has not made any catalogue visible to {displayUser(me.id)} yet.</Empty>}
+            {data.catalogues.length > 0 && visibleCatalogues.length === 0 && <Empty title="No catalogues in this department">Choose another filter to see available services.</Empty>}
+            {canNav("create") && <AddTile label="Add New catalogue" onClick={() => go({ page: "create" })} />}
+          </div>
+        </>
+      )}
+      {!query && (
+        <section className="activity-section" aria-labelledby="recent-activity-title">
+          <div className="section-heading">
+            <h2 id="recent-activity-title">Recent activity</h2>
+            <button className="lnk activity-link" onClick={() => go({ page: "requests" })}>View all requests<Icon name="chev" size={14} /></button>
+          </div>
+          {recentRequests.length > 0 ? (
+            <div className="tw">
+              <table>
+                <thead><tr><th>Request</th><th>Catalogue</th><th>Status</th><th>Submitted</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {recentRequests.map((request) => (
+                    <tr key={request.id}>
+                      <td><b>{request.capability}: {request.option}</b><br /><span className="mut mono">{request.id}</span></td>
+                      <td>{request.catalogueName ?? request.catalogueId}</td>
+                      <td><StatusBadge status={request.status} /></td>
+                      <td>{fmt(request.createdAt)}</td>
+                      <td><button className="lnk activity-link" onClick={() => go({ page: "requests", requestId: request.id })}>View details</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <Empty title="No recent activity">Your submitted requests will appear here.</Empty>}
+        </section>
+      )}
+      {pickerOpen && (
+        <Modal onClose={() => setPickerOpen(false)}>
+          <h2>Choose a service</h2>
+          <p className="sub" style={{ margin: "5px 0 16px" }}>Select a service from a catalogue available to you.</p>
+          {data.catalogues.map((catalogue) => (
+            <section className="picker-group" key={catalogue.id} aria-label={catalogue.name}>
+              <h3>{catalogue.name}</h3>
+              {catalogue.capabilities.flatMap((capability) => capability.options.map((option, optionIndex) => (
+                <button className="op" key={`${capability.id}-${optionIndex}`}
+                  onClick={() => { setPickerOpen(false); setPick({ catalogue, capability, optionIndex }); }}>
+                  <span>{option}<small>{capability.name}</small></span><Icon name="chev" size={14} />
+                </button>
+              )))}
+            </section>
           ))}
-          {data.catalogues.length === 0 && <Empty title="No catalogues to show">OPA has not made any catalogue visible to {displayUser(me.id)} yet.</Empty>}
-          {canNav("create") && <AddTile label="Add New catalogue" onClick={() => go({ page: "create" })} />}
-        </div>
+          {data.catalogues.length === 0 && <Empty title="No services are available">No catalogue services are currently visible to your account.</Empty>}
+        </Modal>
       )}
       {pick && <RequestFor pick={pick} onClose={() => setPick(null)} />}
     </>
