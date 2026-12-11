@@ -13,6 +13,16 @@ import { AnalyticsPage, ApprovalsPage, DelegationPage, MyRequestsPage } from "./
 import { Login, OpaConfigPage, ProfilePage } from "./shell/ShellPages";
 import "./App.css";
 
+/** A second refresh after an action picks up what Kafka delivers a moment later (audit, notifications, provisioning). */
+const FOLLOW_UP_MS = 1500;
+/** While the tab is visible, check for changes made elsewhere (other people, other tabs). */
+const POLL_MS = 5000;
+
+/** True when nothing changed, so the old object can be kept and screens built on it do not reload. */
+function unchanged<T>(prev: T | null, next: T): boolean {
+  return prev !== null && JSON.stringify(prev) === JSON.stringify(next);
+}
+
 /**
  * The portal shell: sign-in, sidebar, routing and toasts. Menus come from OPA (via the BFF's
  * /api/v1/me). Each screen lives in the module of the microservice it belongs to.
@@ -53,6 +63,72 @@ function App() {
     });
   }, [user, me, load]);
 
+  /** Apply a fresh dashboard. force: always hand screens a new object so their own data reloads too. */
+  const applyDashboard = useCallback((next: DashboardData, force: boolean) => {
+    setData((prev) => (!force && unchanged(prev, next) ? prev : next));
+    setLoadError("");
+  }, []);
+
+  // Every action bumps this; an effect below refreshes once more a moment later.
+  const [followUps, setFollowUps] = useState(0);
+
+  // After an action: refresh now, then once more when Kafka has caught up.
+  const reloadData = useCallback(async () => {
+    if (!user) return;
+    try {
+      applyDashboard(await bffApi.dashboard(user), true);
+    } catch (e) {
+      setLoadError(getErrorMessage(e));
+    }
+    setFollowUps((n) => n + 1);
+  }, [user, applyDashboard]);
+
+  const signedIn = Boolean(user && me && data);
+
+  // Keep the screens current: refresh when the tab comes back into view, and check for changes
+  // made elsewhere while it is visible. Answers that arrive after sign-out are dropped.
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    const refresh = (force: boolean) => {
+      bffApi.dashboard(user)
+        .then((next) => { if (active) applyDashboard(next, force); })
+        .catch((e: unknown) => { if (active) setLoadError(getErrorMessage(e)); });
+    };
+    const visible = () => document.visibilityState === "visible";
+    const onReturn = () => {
+      if (!visible()) return;
+      refresh(true);
+      bffApi.me(user)
+        .then((next) => { if (active) setMe((prev) => (unchanged(prev, next) ? prev : next)); })
+        .catch(() => { /* the dashboard refresh reports connection problems */ });
+    };
+    const poll = window.setInterval(() => { if (visible()) refresh(false); }, POLL_MS);
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [signedIn, user, applyDashboard]);
+
+  // The second refresh after an action. A new action restarts the wait.
+  useEffect(() => {
+    if (!signedIn || !followUps) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      bffApi.dashboard(user)
+        .then((next) => { if (active) applyDashboard(next, true); })
+        .catch(() => { /* the next refresh will report it */ });
+    }, FOLLOW_UP_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [followUps, signedIn, user, applyDashboard]);
+
   async function signIn(id: string) {
     setSigning(true);
     setLoginError("");
@@ -88,19 +164,12 @@ function App() {
         setNavOpen(false);
         window.scrollTo(0, 0);
       },
-      reloadData: async () => {
-        try {
-          setData(await bffApi.dashboard(user));
-          setLoadError("");
-        } catch (e) {
-          setLoadError(getErrorMessage(e));
-        }
-      },
+      reloadData,
       reloadMe: async () => {
         setMe(await bffApi.me(user));
       },
     };
-  }, [user, me, data, route, toast]);
+  }, [user, me, data, route, toast, reloadData]);
 
   if (!user || !portal) {
     if (user && !loginError) {
