@@ -42,6 +42,8 @@ input,select,textarea{font:inherit;color:inherit}
 .so:hover{color:#fff}
 .mainwrap{margin-left:272px}
 .main{padding:34px 40px 70px;max-width:1240px}
+.demo-limited{margin:12px 24px 0;padding:10px 14px;border:1px solid #e6c45f;background:#fff0cf;color:#664d03;font-size:13px}
+.login-demo{margin:12px 0 0}
 .top{display:none}
 .scrim{display:none}
 @media(max-width:920px){

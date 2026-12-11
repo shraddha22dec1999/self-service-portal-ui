@@ -69,6 +69,10 @@ Requests, approval decisions, provisioning jobs, notifications and audit entries
 backend APIs. Their storage is H2 in memory, so service restarts clear that service's data. The
 sample provisioning connector records a result but does not change access in external systems.
 
+The optional Render demo (one container, see `render/Dockerfile` in self-service-portal) adds HTTP Basic protection around the UI and APIs, but still uses
+this sample identity picker. It is not SSO. Kafka-driven audit, notification and provisioning
+workflows are disabled in that deployment.
+
 ## Build
 
 ```sh
