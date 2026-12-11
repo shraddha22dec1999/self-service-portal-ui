@@ -215,8 +215,8 @@ export function ApprovalsPage() {
 // ---- Request details ------------------------------------------------------------------------
 
 function RequestDetailPage({ id, from }: { id: string; from: "requests" | "approvals" }) {
-  const { user, me, go, reloadData, toast } = usePortal();
-  const details = useLoad(() => bffApi.requestDetails(user, id), [id]);
+  const { user, me, data, go, reloadData, toast } = usePortal();
+  const details = useLoad(() => bffApi.requestDetails(user, id), [id, data]);
   const [action, setAction] = useState<Action | null>(null);
   const cancel = useCancel();
   const back = <button className="back" onClick={() => go({ page: from })}><Icon name="back" size={16} /> Back to {from === "approvals" ? "Approval requests" : "My requests"}</button>;

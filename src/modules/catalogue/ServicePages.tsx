@@ -17,7 +17,7 @@ export function ServiceDetailsPage() {
   const [tab, setTab] = useState<Tab>("team");
   const visible = data.catalogues;
   const selected = visible.find((c) => c.id === route.catalogueId)?.id ?? visible[0]?.id;
-  const details = useLoad(() => (selected ? bffApi.serviceDetails(user, selected) : Promise.resolve(null)), [selected]);
+  const details = useLoad(() => (selected ? bffApi.serviceDetails(user, selected) : Promise.resolve(null)), [selected, data]);
 
   if (!selected) return <Empty title="No services to show" />;
   const d = details.data;
