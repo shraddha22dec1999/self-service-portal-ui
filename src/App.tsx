@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { bffApi } from "./bff/api";
 import type { DashboardData, Profile } from "./bff/types";
 import { getErrorMessage } from "./core/format";
-import { clearIdentity, displayUser, initials, saveIdentity, storedIdentity, titleOf } from "./core/identity";
+import { clearIdentity, displayUser, initials, saveIdentity, storedIdentity } from "./core/identity";
 import { MENUS, PortalContext, ROLE_LABEL, type Page, type Portal, type Route } from "./core/portal";
 import { Brand, ErrorNote, Icon, Loading } from "./core/ui";
 import { AuditPage } from "./modules/audit/AuditPage";
@@ -113,38 +113,63 @@ function App() {
   const pendingCount = portal.data.approvals.length;
   const unread = portal.data.notifications.filter((n) => !n.read).length;
   const page = canNav(route.page) ? route.page : "catalog";
+  const section = MENUS.find((item) => item.key === page)?.label ?? "Profile";
+  const workspacePages: Page[] = ["catalog", "details", "requests", "notifications", "approvals", "delegation", "audit"];
+  const managementPages: Page[] = ["create", "analytics", "opa"];
 
   return (
     <PortalContext.Provider value={portal}>
       <div className="app">
-        <aside className={`side ${navOpen ? "open" : ""}`} aria-label="Main navigation">
-          <div className="sh" onClick={() => go({ page: "profile" })}>
-            <b>{displayUser(user)}</b><span>{titleOf(user)}</span>
-          </div>
-          <div className="sl">Self Service Portal</div>
+        <aside id="main-navigation" className={`side ${navOpen ? "open" : ""}`} aria-label="Main navigation">
+          <button className="side-brand" onClick={() => go({ page: "catalog" })} aria-label="Mishcon Self Service home">
+            <Brand size={32} small />
+            <span>SELF-SERVICE PORTAL</span>
+          </button>
           <nav className="nav">
-            {MENUS.filter((m) => canNav(m.key)).map((m) => (
+            <div className="sl">Workspace</div>
+            {MENUS.filter((m) => workspacePages.includes(m.key) && canNav(m.key)).map((m) => (
               <button key={m.key} className={`ni ${page === m.key ? "on" : ""}`} onClick={() => go({ page: m.key })}>
                 <Icon name={m.icon} /><span>{m.label}</span>
                 {m.key === "approvals" && pendingCount > 0 && <span className="bd">{pendingCount}</span>}
                 {m.key === "notifications" && unread > 0 && <span className="bd">{unread}</span>}
               </button>
             ))}
+            {MENUS.some((m) => managementPages.includes(m.key) && canNav(m.key)) && (
+              <>
+                <div className="sl">Management</div>
+                {MENUS.filter((m) => managementPages.includes(m.key) && canNav(m.key)).map((m) => (
+                  <button key={m.key} className={`ni ${page === m.key ? "on" : ""}`} onClick={() => go({ page: m.key })}>
+                    <Icon name={m.icon} /><span>{m.label}</span>
+                  </button>
+                ))}
+              </>
+            )}
           </nav>
           <div className="sf">
-            <div className="av">{initials(user)}</div>
-            <div className="who" onClick={() => go({ page: "profile" })}>
+            <button className="av" onClick={() => go({ page: "profile" })} aria-label="Open profile">{initials(user)}</button>
+            <button className="who" onClick={() => go({ page: "profile" })}>
               <b>{displayUser(user)}</b><span>{ROLE_LABEL[profile.role]}{profile.away ? " · Away" : ""}</span>
-            </div>
+            </button>
             <button className="so" onClick={signOut}>Sign out</button>
           </div>
         </aside>
         {navOpen && <div className="scrim" style={{ display: "block", position: "fixed", inset: 0, zIndex: 35 }} onClick={() => setNavOpen(false)} />}
         <div className="mainwrap">
           <header className="top">
-            <button onClick={() => setNavOpen(!navOpen)} aria-label="Open menu" style={{ color: "#fff" }}><Icon name="menu" size={24} /></button>
-            <Brand size={28} small />
-            <button className="av" onClick={() => go({ page: "profile" })} aria-label="Profile">{initials(user)}</button>
+            <div className="top-left">
+              <button className="mobile-menu" onClick={() => setNavOpen(!navOpen)} aria-label={navOpen ? "Close menu" : "Open menu"}
+                aria-expanded={navOpen} aria-controls="main-navigation"><Icon name={navOpen ? "x" : "menu"} size={20} /></button>
+              <span className="top-crumb">Workspace</span><span className="top-separator">/</span><strong>{section}</strong>
+            </div>
+            <div className="top-right">
+              <span className="system-status"><i />Workspace active</span>
+              {canNav("notifications") && (
+                <button className="top-notifications" onClick={() => go({ page: "notifications" })} aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+                  <Icon name="bell" size={18} />{unread > 0 && <span>{unread}</span>}
+                </button>
+              )}
+              <button className="av top-avatar" onClick={() => go({ page: "profile" })} aria-label="Profile">{initials(user)}</button>
+            </div>
           </header>
           <main className="main">
             {loadError && <ErrorNote message={loadError} onRetry={() => void portal.reloadData()} />}
