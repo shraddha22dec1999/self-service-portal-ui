@@ -18,6 +18,7 @@ import "./App.css";
  * /api/v1/me). Each screen lives in the module of the microservice it belongs to.
  */
 function App() {
+  const demoLimited = import.meta.env.VITE_DEMO_LIMITED === "true";
   const [user, setUser] = useState(storedIdentity);
   const [me, setMe] = useState<Profile | null>(null);
   const [data, setData] = useState<DashboardData | null>(null);
@@ -106,7 +107,7 @@ function App() {
     if (user && !loginError) {
       return <div className="lc" style={{ minHeight: "100vh" }}><Loading message="Signing in…" /></div>;
     }
-    return <Login onSignIn={(id) => void signIn(id)} busy={signing} error={loginError} />;
+    return <Login onSignIn={(id) => void signIn(id)} busy={signing} error={loginError} demoLimited={demoLimited} />;
   }
 
   const { me: profile, canNav, go } = portal;
@@ -155,6 +156,11 @@ function App() {
         </aside>
         {navOpen && <div className="scrim" style={{ display: "block", position: "fixed", inset: 0, zIndex: 35 }} onClick={() => setNavOpen(false)} />}
         <div className="mainwrap">
+          {demoLimited && (
+            <div className="demo-limited" role="status">
+              Free demo: Kafka-dependent audit, notifications, and provisioning are disabled. Data may reset after idle restarts.
+            </div>
+          )}
           <header className="top">
             <div className="top-left">
               <button className="mobile-menu" onClick={() => setNavOpen(!navOpen)} aria-label={navOpen ? "Close menu" : "Open menu"}
