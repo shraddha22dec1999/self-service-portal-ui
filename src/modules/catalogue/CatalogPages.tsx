@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fmt, getErrorMessage } from "../../core/format";
 import { displayUser } from "../../core/identity";
 import { usePortal } from "../../core/portal";
@@ -53,12 +53,40 @@ function CapabilityCard({ catalogue, capability, highlighted, onPick }: {
   );
 }
 
-function AddTile({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button className="add" onClick={onClick}><span><Icon name="plus" size={34} />{label}</span></button>;
+/** The "⋯" menu next to a catalogue's title. Closes on a choice, a click outside or Escape. */
+function CatalogueMenu({ onAddCard }: { onAddCard: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div className="more-wrap" ref={box}>
+      <button className="more-btn" aria-label="Catalogue actions" aria-haspopup="menu" aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}><Icon name="more" size={20} /></button>
+      {open && (
+        <div className="more-menu" role="menu">
+          <button role="menuitem" autoFocus onClick={() => { setOpen(false); onAddCard(); }}>
+            <Icon name="plus" size={16} />Add new card
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function CatalogHome() {
-  const { me, data, go, canNav } = usePortal();
+  const { me, data, go } = usePortal();
   const [q, setQ] = useState("");
   const [department, setDepartment] = useState("All teams");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -155,7 +183,6 @@ function CatalogHome() {
             ))}
             {data.catalogues.length === 0 && <Empty title="No catalogues to show">OPA has not made any catalogue visible to {displayUser(me.id)} yet.</Empty>}
             {data.catalogues.length > 0 && visibleCatalogues.length === 0 && <Empty title="No catalogues in this department">Choose another filter to see available services.</Empty>}
-            {canNav("create") && <AddTile label="Add New catalogue" onClick={() => go({ page: "create" })} />}
           </div>
         </>
       )}
@@ -232,7 +259,10 @@ function CataloguePage({ id, highlight }: { id: string; highlight?: number }) {
   return (
     <>
       <button className="back" onClick={() => go({ page: "catalog" })}><Icon name="back" size={16} /> All catalogue</button>
-      <h1>{c.name}</h1>
+      <div className="title-row">
+        <h1>{c.name}</h1>
+        {canAdd && <CatalogueMenu onAddCard={() => setAdding(true)} />}
+      </div>
       <p className="lead">{c.description}</p>
       <div className="chips">
         <span className="chip"><DeptLogo dept={c.department} size={18} /><b>{c.department}</b></span>
@@ -244,7 +274,6 @@ function CataloguePage({ id, highlight }: { id: string; highlight?: number }) {
       {hl && <div className="note" style={{ margin: "0 0 16px" }}>Choose what you want to do under <b>{hl.name}</b> to raise the request.</div>}
       <div className="grid">
         {c.capabilities.map((a) => <CapabilityCard key={a.id} catalogue={c} capability={a} highlighted={a.id === highlight} onPick={setPick} />)}
-        {canAdd && <AddTile label="Add New Card" onClick={() => setAdding(true)} />}
       </div>
       {pick && <RequestFor pick={pick} onClose={() => setPick(null)} />}
       {adding && <AddCardModal catalogue={c} onClose={() => setAdding(false)} />}
