@@ -104,7 +104,7 @@ function CatalogHome() {
     const capability = catalogue.capabilities.find((item) => item.options.length > 0);
     return capability ? [{ catalogue, capability, option: capability.options[0], optionIndex: 0 }] : [];
   }).slice(0, 3);
-  const openRequests = data.mine.filter((request) => ["PENDING_APPROVAL", "ACTIVE", "PROVISIONING"].includes(request.status)).length;
+  const openRequests = data.mine.filter((request) => ["PENDING_APPROVAL", "SCHEDULED", "ACTIVE", "PROVISIONING"].includes(request.status)).length;
   const unreadNotifications = data.notifications.filter((notification) => !notification.read).length;
   const recentRequests = [...data.mine]
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))

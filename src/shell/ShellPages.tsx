@@ -8,6 +8,7 @@ import type { Capability } from "../modules/catalogue/types";
 import { GOVERNANCE_CATALOGUE, OPA_CAPABILITY } from "../modules/catalogue/types";
 import { type OpaKind } from "../modules/request/OpaFields";
 import { RequestModal } from "../modules/request/RequestModal";
+import { requestTitle } from "../modules/request/lifecycle";
 import { requestApi } from "../modules/request/api";
 
 /**
@@ -15,7 +16,9 @@ import { requestApi } from "../modules/request/api";
  * provider, so the demo picker chooses which sample person the BFF sees as X-User.
  */
 export function Login({ onSignIn, busy, error }: { onSignIn: (id: string) => void; busy: boolean; error: string }) {
-  const [id, setId] = useState(people[0].id);
+  const [picked, setId] = useState("");
+  // The list comes from the directory and can change (joiners, leavers): fall back to the first person.
+  const id = people.some((p) => p.id === picked) ? picked : people[0]?.id ?? "";
   return (
     <div className="login">
       <aside className="lp">
@@ -35,7 +38,7 @@ export function Login({ onSignIn, busy, error }: { onSignIn: (id: string) => voi
         <div className="lbox">
           <h2>Sign in</h2>
           <p className="mut">Use your company single sign-on. There is no separate password.</p>
-          <button className="btn" disabled={busy} onClick={() => onSignIn(id)}>
+          <button className="btn" disabled={busy || !id} onClick={() => onSignIn(id)}>
             {busy ? <><span className="spin" /> Signing in...</> : "Continue with Mishcon SSO"}
           </button>
           {error && <div className="err" role="alert">{error}</div>}
@@ -95,7 +98,7 @@ export function ProfilePage() {
               <div className="tw"><table>
                 <thead><tr><th>Access</th><th>Expires</th></tr></thead>
                 <tbody>{active.map((r) => (
-                  <tr key={r.id}><td>{r.capability}: {r.option}<br /><span className="mut">{r.id}</span></td>
+                  <tr key={r.id}><td>{requestTitle(r)}<br /><span className="mut">{r.id}</span></td>
                     <td>{expTxt({ permanent: r.permanent, months: r.months, days: r.days }, r.decidedAt)}</td></tr>
                 ))}</tbody>
               </table></div>

@@ -19,6 +19,8 @@ export interface Profile {
   approver_for: string[];
   menus: string[];
   away: boolean;
+  /** Has left the organisation (an approved leaver request). They cannot sign in. */
+  left?: boolean;
   billing: boolean;
 }
 

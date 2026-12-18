@@ -1,19 +1,23 @@
 import { durTxt, fmt } from "../../core/format";
 import { displayUser, displayUsers, humanize } from "../../core/identity";
+import { personDateTxt } from "./lifecycle";
 import type { PortalRequest, RequestStatus } from "./types";
 
 export const STATUS_LABEL: Record<RequestStatus, string> = {
   PENDING_APPROVAL: "Pending approval",
+  SCHEDULED: "Scheduled",
   PROVISIONING: "Provisioning...",
   ACTIVE: "Active",
+  COMPLETED: "Completed",
+  REVOKED: "Revoked",
   REJECTED: "Rejected",
   CANCELLED: "Cancelled",
   FAILED: "Failed",
 };
 
 export function StatusBadge({ status }: { status: RequestStatus }) {
-  const cls = status === "ACTIVE" ? "ok" : status === "REJECTED" || status === "FAILED" ? "high"
-    : status === "CANCELLED" ? "gray" : status === "PROVISIONING" ? "ink" : "warn";
+  const cls = status === "ACTIVE" || status === "COMPLETED" ? "ok" : status === "REJECTED" || status === "FAILED" ? "high"
+    : status === "CANCELLED" || status === "REVOKED" ? "gray" : status === "PROVISIONING" || status === "SCHEDULED" ? "ink" : "warn";
   return <span className={`badge ${cls}`}>{STATUS_LABEL[status]}</span>;
 }
 
@@ -53,7 +57,10 @@ export function Meta({ request }: { request: PortalRequest }) {
       <span>Catalogue <b>{request.catalogueName ?? request.catalogueId}</b></span>
       <span>Requested by <b>{displayUser(request.requester)}</b></span>
       <span>Backup owner <b>{displayUser(request.backupOwner)}</b></span>
-      <span>Duration <b>{durTxt(durationOf(request))}</b></span>
+      {request.person ? <>
+        <span>{request.person.action === "JOIN" ? "Joiner" : "Leaver"} <b>{request.person.name}</b></span>
+        <span><b>{personDateTxt(request.person)}</b></span>
+      </> : <span>Duration <b>{durTxt(durationOf(request))}</b></span>}
       <span>{fmt(request.createdAt)}</span>
     </div>
   );
