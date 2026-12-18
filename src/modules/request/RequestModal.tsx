@@ -1,19 +1,26 @@
 import { useState } from "react";
 import { bffApi } from "../../bff/api";
 import { getErrorMessage } from "../../core/format";
-import { displayUsers, people } from "../../core/identity";
+import { displayUsers, people, teams } from "../../core/identity";
 import { usePortal } from "../../core/portal";
 import { ErrorNote, FieldError, Loading, Modal, RiskBadge, useLoad } from "../../core/ui";
 import type { Capability } from "../catalogue/types";
 import { requestApi } from "./api";
 import { OpaFields, buildOpaChange, initialOpaForm, type OpaForm, type OpaKind } from "./OpaFields";
+import { lifecycleOf } from "./lifecycle";
 
 const MONTHS = Array.from({ length: 25 }, (_, i) => i);
 const DAYS = Array.from({ length: 31 }, (_, i) => i);
 
+/** A date as yyyy-mm-dd in the browser's time zone. */
+function isoDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 /**
  * Raise a request for one option of a capability card. For the "OPA Configurations" card it also
- * collects the OPA change, which provisioning publishes to OPA once the request is approved.
+ * collects the OPA change, which provisioning publishes to OPA once the request is approved. For
+ * "Onboard a joiner" and "Offboard a leaver" it collects the person and the date the change runs.
  */
 export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   catalogue: { id: string; name: string };
@@ -36,6 +43,18 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   const [opaForm, setOpaForm] = useState<OpaForm | null>(null);
   const form = opaForm ?? (opa && config.data ? initialOpaForm(opa.kind, config.data, opa.pick) : null);
 
+  // Joiners and leavers.
+  const lifecycle = lifecycleOf(capability.name);
+  const [today] = useState(() => isoDay(new Date()));
+  const [personName, setPersonName] = useState("");
+  const [personTitle, setPersonTitle] = useState("");
+  // Start with a team the manager approves for.
+  const [team, setTeam] = useState(() => (teams.find((t) => me.approver_for.includes(t.name)) ?? teams[0])?.id ?? "");
+  const [leaver, setLeaver] = useState("");
+  const [date, setDate] = useState(today);
+  const leavers = people.filter((p) => p.id !== user && !p.admin);
+  const managerOnly = lifecycle !== null && me.role === "employee";
+
   const l1 = me.approvers.L1, l2 = me.approvers.L2;
   const merged = l1.length === l2.length && l1.every((x) => l2.includes(x));
   const chain = merged ? [{ level: "L1 + L2", who: l1 }] : [{ level: "L1", who: l1 }, { level: "L2", who: l2 }];
@@ -47,7 +66,14 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
     if (!backup.trim()) errs.bk = "Backup owner is mandatory.";
     else if (!backupId) errs.bk = "Pick a name from the employee list.";
     else if (backupId === user) errs.bk = "Backup owner must be someone other than you.";
-    if (!opa && timed && months === 0 && days === 0) errs.dur = "Choose at least 1 day or 1 month, or select Permanent access.";
+    if (lifecycle === "JOIN") {
+      if (!personName.trim()) errs.pname = "Enter the joiner's full name.";
+      if (!personTitle.trim()) errs.ptitle = "Enter their job title.";
+      if (!teams.some((t) => t.id === team)) errs.pteam = "Choose the team they join.";
+    }
+    if (lifecycle === "LEAVE" && !leavers.some((p) => p.id === leaver)) errs.pleaver = "Choose who is leaving.";
+    if (lifecycle && !date) errs.pdate = "Choose the date.";
+    if (!opa && !lifecycle && timed && months === 0 && days === 0) errs.dur = "Choose at least 1 day or 1 month, or select Permanent access.";
     let change: { path: string; value: unknown } | null = null;
     if (opa) {
       if (!form || !config.data) errs.opa = "The OPA configuration has not loaded yet.";
@@ -68,15 +94,17 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         option,
         justification: justification.trim(),
         backupOwner: backupId,
-        permanent: opa ? true : !timed,
-        months: opa || !timed ? 0 : months,
-        days: opa || !timed ? 0 : days,
+        permanent: opa || lifecycle ? true : !timed,
+        months: opa || lifecycle || !timed ? 0 : months,
+        days: opa || lifecycle || !timed ? 0 : days,
         ...(change ? { opaPath: change.path, opaValue: change.value } : {}),
+        ...(lifecycle === "JOIN" ? { person: { name: personName.trim(), title: personTitle.trim(), team, date } } : {}),
+        ...(lifecycle === "LEAVE" ? { person: { id: leaver, date } } : {}),
       });
       await reloadData();
       onClose();
       go({ page: "requests" });
-      toast(`${created.id} submitted. Approvers have been notified`);
+      toast(`${created.id} submitted${created.person ? ` for ${created.person.name}` : ""}. Approvers have been notified`);
     } catch (e) {
       setFailure(getErrorMessage(e));
     } finally {
@@ -90,6 +118,59 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
       <p className="sub" style={{ marginTop: 4 }}>{catalogue.name} · <RiskBadge risk={capability.risk} /></p>
       <div className="note"><b>You are requesting:</b> {option}</div>
       {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
+      {managerOnly && <div style={{ marginTop: 12 }}><ErrorNote message="Only managers (L1 or L2) and platform admins can raise joiner and leaver requests." /></div>}
+
+      {lifecycle === "JOIN" && (
+        <>
+          <div className="row">
+            <div>
+              <label className="f" htmlFor="pname">Full name <i>*</i></label>
+              <input className="fld" id="pname" value={personName} onChange={(e) => setPersonName(e.target.value)} placeholder="For example Priya Nair" autoComplete="off" />
+              <FieldError text={errors.pname} />
+            </div>
+            <div>
+              <label className="f" htmlFor="ptitle">Job title <i>*</i></label>
+              <input className="fld" id="ptitle" value={personTitle} onChange={(e) => setPersonTitle(e.target.value)} placeholder="For example Software Engineer" autoComplete="off" />
+              <FieldError text={errors.ptitle} />
+            </div>
+          </div>
+          <div className="row">
+            <div>
+              <label className="f" htmlFor="pteam">Team <i>*</i></label>
+              <select className="fld" id="pteam" value={team} onChange={(e) => setTeam(e.target.value)}>
+                {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <FieldError text={errors.pteam} />
+            </div>
+            <div>
+              <label className="f" htmlFor="pdate">Start date <i>*</i></label>
+              <input className="fld" id="pdate" type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
+              <FieldError text={errors.pdate} />
+            </div>
+          </div>
+          <div className="hint">On the start date they are added to the team, so they can sign in, and get accounts and mailbox, baseline groups and MFA. A date today runs as soon as the request is approved.</div>
+        </>
+      )}
+      {lifecycle === "LEAVE" && (
+        <>
+          <div className="row">
+            <div>
+              <label className="f" htmlFor="pleaver">Employee leaving <i>*</i></label>
+              <select className="fld" id="pleaver" value={leaver} onChange={(e) => setLeaver(e.target.value)}>
+                <option value="">Choose…</option>
+                {leavers.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.title}</option>)}
+              </select>
+              <FieldError text={errors.pleaver} />
+            </div>
+            <div>
+              <label className="f" htmlFor="pdate">Last working day <i>*</i></label>
+              <input className="fld" id="pdate" type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
+              <FieldError text={errors.pdate} />
+            </div>
+          </div>
+          <div className="hint">On that day all their access is revoked, they can no longer sign in, their open requests are cancelled, their approvals move to the next approver and their manager is told.</div>
+        </>
+      )}
 
       {opa && (config.error ? <ErrorNote message={config.error} onRetry={config.reload} />
         : !form || !config.data ? <Loading message="Loading what OPA holds today…" />
@@ -100,7 +181,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
       <textarea className="fld" id="just" placeholder="Why do you need this?" value={justification} onChange={(e) => setJustification(e.target.value)} />
       <FieldError text={errors.just} />
 
-      {!opa && (
+      {!opa && !lifecycle && (
         <>
           <label className="f" htmlFor="dtype">Duration <i>*</i></label>
           <select className="fld" id="dtype" value={timed ? "timed" : "perm"} onChange={(e) => setTimed(e.target.value === "timed")}>
@@ -149,7 +230,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
 
       <div className="mact">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
-        <button className="btn" onClick={() => void submit()} disabled={busy}>{busy ? <span className="spin" /> : null}Submit request</button>
+        <button className="btn" onClick={() => void submit()} disabled={busy || managerOnly}>{busy ? <span className="spin" /> : null}Submit request</button>
       </div>
     </Modal>
   );

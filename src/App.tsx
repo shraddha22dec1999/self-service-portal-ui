@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { bffApi } from "./bff/api";
 import type { DashboardData, Profile } from "./bff/types";
 import { getErrorMessage } from "./core/format";
-import { clearIdentity, displayUser, initials, saveIdentity, storedIdentity } from "./core/identity";
+import { clearIdentity, displayUser, initials, saveIdentity, setDirectory, storedIdentity } from "./core/identity";
 import { MENUS, PortalContext, ROLE_LABEL, type Page, type Portal, type Route } from "./core/portal";
 import { Brand, ErrorNote, Icon, Loading } from "./core/ui";
 import { AuditPage } from "./modules/audit/AuditPage";
@@ -17,6 +17,13 @@ import "./App.css";
 const FOLLOW_UP_MS = 1500;
 /** While the tab is visible, check for changes made elsewhere (other people, other tabs). */
 const POLL_MS = 5000;
+
+/** Why someone OPA does not list as an active employee cannot sign in. */
+function notActive(profile: Profile): string {
+  return profile.left
+    ? `${displayUser(profile.id)} has left the organisation and can no longer sign in.`
+    : `${displayUser(profile.id)} is not an active employee in the portal.`;
+}
 
 /** True when nothing changed, so the old object can be kept and screens built on it do not reload. */
 function unchanged<T>(prev: T | null, next: T): boolean {
@@ -38,6 +45,16 @@ function App() {
   const [loadError, setLoadError] = useState("");
   const [toastText, setToastText] = useState("");
   const toast = useCallback((message: string) => setToastText(message), []);
+  // Bumped when the people list changes (joiners, leavers), so every screen shows the new list.
+  const [, setDirectoryVersion] = useState(0);
+  const refreshDirectory = useCallback(() => bffApi.directory()
+    .then((d) => { if (setDirectory(d)) setDirectoryVersion((n) => n + 1); })
+    .catch(() => { /* keep the list we have; the dashboard refresh reports connection problems */ }), []);
+
+  // The sign-in list needs the people before anyone signs in.
+  useEffect(() => {
+    void refreshDirectory();
+  }, [refreshDirectory]);
 
   // Hide the toast a few seconds after it last changed.
   useEffect(() => {
@@ -49,6 +66,7 @@ function App() {
   const load = useCallback(async (id: string) => {
     const [profile, dashboard] = await Promise.all([bffApi.me(id), bffApi.dashboard(id)]);
     if (profile.id !== id) throw new Error("The portal returned a different identity. Sign in again.");
+    if (!profile.known) throw new Error(notActive(profile));
     setMe(profile);
     setData(dashboard);
   }, []);
@@ -75,13 +93,23 @@ function App() {
   // After an action: refresh now, then once more when Kafka has caught up.
   const reloadData = useCallback(async () => {
     if (!user) return;
+    void refreshDirectory();
     try {
       applyDashboard(await bffApi.dashboard(user), true);
     } catch (e) {
       setLoadError(getErrorMessage(e));
     }
     setFollowUps((n) => n + 1);
-  }, [user, applyDashboard]);
+  }, [user, applyDashboard, refreshDirectory]);
+
+  const signOut = useCallback((reason = "") => {
+    clearIdentity();
+    setUser("");
+    setMe(null);
+    setData(null);
+    setNavOpen(false);
+    setLoginError(reason);
+  }, []);
 
   const signedIn = Boolean(user && me && data);
 
@@ -94,14 +122,19 @@ function App() {
       bffApi.dashboard(user)
         .then((next) => { if (active) applyDashboard(next, force); })
         .catch((e: unknown) => { if (active) setLoadError(getErrorMessage(e)); });
+      // The profile too: roles change, and someone who has just left is signed out.
+      bffApi.me(user)
+        .then((next) => {
+          if (!active) return;
+          if (!next.known) signOut(notActive(next));
+          else setMe((prev) => (unchanged(prev, next) ? prev : next));
+        })
+        .catch(() => { /* the dashboard refresh reports connection problems */ });
+      void refreshDirectory();
     };
     const visible = () => document.visibilityState === "visible";
     const onReturn = () => {
-      if (!visible()) return;
-      refresh(true);
-      bffApi.me(user)
-        .then((next) => { if (active) setMe((prev) => (unchanged(prev, next) ? prev : next)); })
-        .catch(() => { /* the dashboard refresh reports connection problems */ });
+      if (visible()) refresh(true);
     };
     const poll = window.setInterval(() => { if (visible()) refresh(false); }, POLL_MS);
     window.addEventListener("focus", onReturn);
@@ -112,7 +145,7 @@ function App() {
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [signedIn, user, applyDashboard]);
+  }, [signedIn, user, applyDashboard, signOut, refreshDirectory]);
 
   // The second refresh after an action. A new action restarts the wait.
   useEffect(() => {
@@ -122,12 +155,13 @@ function App() {
       bffApi.dashboard(user)
         .then((next) => { if (active) applyDashboard(next, true); })
         .catch(() => { /* the next refresh will report it */ });
+      void refreshDirectory();
     }, FOLLOW_UP_MS);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [followUps, signedIn, user, applyDashboard]);
+  }, [followUps, signedIn, user, applyDashboard, refreshDirectory]);
 
   async function signIn(id: string) {
     setSigning(true);
@@ -143,14 +177,6 @@ function App() {
     } finally {
       setSigning(false);
     }
-  }
-
-  function signOut() {
-    clearIdentity();
-    setUser("");
-    setMe(null);
-    setData(null);
-    setNavOpen(false);
   }
 
   const portal = useMemo<Portal | null>(() => {
@@ -219,7 +245,7 @@ function App() {
             <button className="who" onClick={() => go({ page: "profile" })}>
               <b>{displayUser(user)}</b><span>{ROLE_LABEL[profile.role]}{profile.away ? " · Away" : ""}</span>
             </button>
-            <button className="so" onClick={signOut}>Sign out</button>
+            <button className="so" onClick={() => signOut()}>Sign out</button>
           </div>
         </aside>
         {navOpen && <div className="scrim" style={{ display: "block", position: "fixed", inset: 0, zIndex: 35 }} onClick={() => setNavOpen(false)} />}

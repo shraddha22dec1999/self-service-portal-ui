@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { bffApi } from "../../bff/api";
 import { durTxt, expTxt, fmt, getErrorMessage } from "../../core/format";
-import { displayUser, displayUsers, humanize, people, titleOf } from "../../core/identity";
+import { displayUser, displayUsers, humanize, people, teams, titleOf } from "../../core/identity";
 import { ROLE_SHORT, usePortal } from "../../core/portal";
 import { Empty, ErrorNote, FieldError, Icon, Loading, Modal, RiskBadge, useLoad } from "../../core/ui";
 import { provisioningApi } from "../provisioning/api";
 import { requestApi } from "./api";
+import { cancellable, dayTxt, personDateTxt, requestTitle } from "./lifecycle";
 import { Chain, Meta, StatusBadge, decisionLabel, durationOf } from "./parts";
 import type { PortalRequest } from "./types";
 
@@ -48,7 +49,7 @@ function ActionModal({ action, onClose, onDone }: { action: Action; onClose: () 
       {action.kind === "decide" ? (
         <>
           <h2>{action.decision === "APPROVED" ? "Approve" : "Reject"} {r.id}</h2>
-          <p className="sub" style={{ marginTop: 4 }}>{r.capability}: {r.option} for {displayUser(r.requester)}</p>
+          <p className="sub" style={{ marginTop: 4 }}>{requestTitle(r)} for {displayUser(r.requester)}</p>
           {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
           <label className="f" htmlFor="comment">Comment {action.decision === "REJECTED" ? <i>*</i> : "(optional)"}</label>
           <textarea className="fld" id="comment" value={comment} onChange={(e) => setComment(e.target.value)} />
@@ -57,7 +58,7 @@ function ActionModal({ action, onClose, onDone }: { action: Action; onClose: () 
       ) : (
         <>
           <h2>Delegate {r.id}</h2>
-          <p className="sub" style={{ marginTop: 4 }}>{r.capability}: {r.option} · currently {displayUsers(current?.assignees ?? [])}</p>
+          <p className="sub" style={{ marginTop: 4 }}>{requestTitle(r)} · currently {displayUsers(current?.assignees ?? [])}</p>
           {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
           <label className="f" htmlFor="to">Delegate to <i>*</i></label>
           <select className="fld" id="to" value={to} onChange={(e) => setTo(e.target.value)}>
@@ -108,7 +109,19 @@ function useCancel() {
 
 // ---- My requests -----------------------------------------------------------------------
 
-const TABS = ["All", "Pending approval", "Active", "Rejected"] as const;
+const TABS = ["All", "Pending approval", "Active", "Scheduled", "Done", "Rejected"] as const;
+
+/** Which tab a request belongs in, besides All. */
+function tabOf(r: PortalRequest): (typeof TABS)[number] | null {
+  switch (r.status) {
+    case "PENDING_APPROVAL": return "Pending approval";
+    case "ACTIVE": case "PROVISIONING": return "Active";
+    case "SCHEDULED": return "Scheduled";
+    case "COMPLETED": case "REVOKED": return "Done";
+    case "REJECTED": return "Rejected";
+    default: return null;
+  }
+}
 
 export function MyRequestsPage() {
   const { user, me, data, route, go } = usePortal();
@@ -120,8 +133,7 @@ export function MyRequestsPage() {
 
   if (route.requestId) return <RequestDetailPage id={route.requestId} from="requests" />;
   const source = everyone ? all.data : data.mine;
-  const rows = (source ?? []).filter((r) => tab === "All" || (tab === "Pending approval" && r.status === "PENDING_APPROVAL")
-    || (tab === "Active" && (r.status === "ACTIVE" || r.status === "PROVISIONING")) || (tab === "Rejected" && r.status === "REJECTED"));
+  const rows = (source ?? []).filter((r) => tab === "All" || tabOf(r) === tab);
 
   return (
     <>
@@ -133,13 +145,13 @@ export function MyRequestsPage() {
       {everyone && all.error ? <ErrorNote message={all.error} onRetry={all.reload} />
         : !source ? <Loading />
         : rows.length ? rows.map((r) => (
-          <article key={r.id} className={`req ${r.status === "ACTIVE" || r.status === "PROVISIONING" ? "act" : r.status === "REJECTED" || r.status === "FAILED" ? "rej" : r.status === "PENDING_APPROVAL" ? "pend" : ""}`}>
-            <div className="h"><b>{r.capability}: {r.option}</b><StatusBadge status={r.status} /></div>
+          <article key={r.id} className={`req ${r.status === "ACTIVE" || r.status === "PROVISIONING" || r.status === "COMPLETED" ? "act" : r.status === "REJECTED" || r.status === "FAILED" ? "rej" : r.status === "PENDING_APPROVAL" ? "pend" : ""}`}>
+            <div className="h"><b>{requestTitle(r)}</b><StatusBadge status={r.status} /></div>
             <div className="sub">{r.id} · <button className="lnk" onClick={() => go({ page: "requests", requestId: r.id })}>View details</button></div>
             <Meta request={r} />
             <p className="just">&ldquo;{r.justification}&rdquo;</p>
             <Chain request={r} />
-            {r.status === "PENDING_APPROVAL" && r.requester === me.id && (
+            {cancellable(r) && r.requester === me.id && (
               <div className="acts"><button className="btn ghost sm" onClick={() => void cancel(r, all.reload)}>Cancel request</button></div>
             )}
           </article>
@@ -172,7 +184,7 @@ export function ApprovalsPage() {
               const cur = r.steps.find((s) => s.current);
               return (
                 <tr key={r.id}>
-                  <td><b>{r.capability}: {r.option}</b><br /><span className="mut">{r.id}</span> · <button className="lnk" onClick={() => go({ page: "approvals", requestId: r.id })}>View details</button></td>
+                  <td><b>{requestTitle(r)}</b><br /><span className="mut">{r.id}</span> · <button className="lnk" onClick={() => go({ page: "approvals", requestId: r.id })}>View details</button></td>
                   <td>{displayUser(r.requester)}</td>
                   <td>{r.catalogueName ?? r.catalogueId}</td>
                   <td><RiskBadge risk={r.risk} /></td>
@@ -195,7 +207,7 @@ export function ApprovalsPage() {
                 const s = r.steps.find((x) => x.decidedBy === me.id);
                 return (
                   <tr key={r.id}>
-                    <td>{r.id} · {r.capability}: {r.option}</td>
+                    <td>{r.id} · {requestTitle(r)}</td>
                     <td>{displayUser(r.requester)}</td>
                     <td>{s?.decision ? decisionLabel(s.decision) : ""}</td>
                     <td>{fmt(s?.decidedAt)}</td>
@@ -244,11 +256,11 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
     <>
       {back}
       <div className="ph">
-        <div><h1 style={{ fontSize: 26 }}>{r.capability}: {r.option}</h1><p className="sub" style={{ marginTop: 6 }}>{r.id}</p></div>
+        <div><h1 style={{ fontSize: 26 }}>{requestTitle(r)}</h1><p className="sub" style={{ marginTop: 6 }}>{r.id}</p></div>
         <div><StatusBadge status={r.status} /></div>
       </div>
       {canAct(r, me.id, me.role === "admin") && <div className="acts" style={{ margin: "0 0 18px" }}><ActionButtons request={r} onAction={setAction} /></div>}
-      {pending && r.requester === me.id && (
+      {cancellable(r) && r.requester === me.id && (
         <div className="acts" style={{ margin: "0 0 18px" }}><button className="btn ghost sm" onClick={() => void cancel(r, details.reload)}>Cancel request</button></div>
       )}
       <div className="pg">
@@ -257,8 +269,14 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
           <dt>Capability</dt><dd>{r.capability}</dd>
           <dt>Option</dt><dd>{r.option}</dd>
           <dt>Risk</dt><dd><RiskBadge risk={r.risk} /></dd>
-          <dt>Duration</dt><dd>{durTxt(durationOf(r))}</dd>
-          <dt>Expires</dt><dd>{r.status === "ACTIVE" ? (grant?.expiresAt ? new Date(grant.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : expTxt(durationOf(r), r.decidedAt)) : "Not active yet"}</dd>
+          {r.person ? <>
+            <dt>{r.person.action === "JOIN" ? "Start date" : "Last working day"}</dt><dd>{dayTxt(r.person.date)}</dd>
+            <dt>Runs</dt><dd>{r.status === "SCHEDULED" ? `On ${dayTxt(r.person.date)}, automatically`
+              : r.status === "COMPLETED" ? "Done" : r.status === "PENDING_APPROVAL" ? "After approval, on the date (or straight away if it has passed)" : "—"}</dd>
+          </> : <>
+            <dt>Duration</dt><dd>{durTxt(durationOf(r))}</dd>
+            <dt>Expires</dt><dd>{r.status === "ACTIVE" ? (grant?.expiresAt ? new Date(grant.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : expTxt(durationOf(r), r.decidedAt)) : r.status === "REVOKED" ? "Revoked" : "Not active yet"}</dd>
+          </>}
           <dt>Submitted</dt><dd>{fmt(r.createdAt)}</dd>
         </dl></div>
         <div className="pc"><h3>People</h3><dl className="kv">
@@ -269,6 +287,18 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
           <dt>Catalogue L2</dt><dd>{displayUser(catalogue?.l2) || "—"}</dd>
         </dl></div>
       </div>
+      {r.person && (
+        <div className="pc"><h3>{r.person.action === "JOIN" ? "Joiner" : "Leaver"}</h3><dl className="kv">
+          <dt>Name</dt><dd>{r.person.name} <span className="mut">{r.person.id}</span></dd>
+          {r.person.title && <><dt>Job title</dt><dd>{r.person.title}</dd></>}
+          <dt>{r.person.action === "JOIN" ? "Team" : "Teams"}</dt><dd>{(r.person.team ?? "").split(",").filter(Boolean).map((t) => teams.find((x) => x.id === t)?.name ?? t).join(", ") || "None"}</dd>
+          <dt>When</dt><dd>{personDateTxt(r.person)}</dd>
+          {r.person.action === "JOIN"
+            ? <><dt>What happens</dt><dd>Added to the team so they can sign in to the portal, then accounts and mailbox, baseline groups and MFA are set up.</dd></>
+            : <><dt>Managers told</dt><dd>{displayUsers(r.person.managers) || "—"}</dd>
+              <dt>What happens</dt><dd>All their access is revoked, they are taken off their teams and can no longer sign in, their open requests are cancelled and their approvals move to the next approver.</dd></>}
+        </dl></div>
+      )}
       <div className="pc"><h3>Justification</h3><p>{r.justification}</p></div>
       {r.opaPath && <div className="pc"><h3>OPA change</h3><p>Publishes <span className="mono">{r.opaPath}</span> to OPA{r.status === "ACTIVE" ? ". Applied." : " once approved."}</p></div>}
       <div className="pc"><h3>Approval chain</h3><div className="tw"><table>
@@ -386,7 +416,7 @@ export function DelegationPage() {
               const options = people.filter((p) => p.id !== r.requester && !cur?.assignees.includes(p.id));
               return (
                 <tr key={r.id}>
-                  <td>{r.id}<br /><span className="mut">{r.capability}: {r.option}</span></td>
+                  <td>{r.id}<br /><span className="mut">{requestTitle(r)}</span></td>
                   <td>{displayUser(r.requester)}</td>
                   <td>{cur?.level} · {displayUsers(cur?.assignees ?? [])}</td>
                   <td><select className="fld" aria-label={`Delegate ${r.id} to`} value={targets[r.id] ?? options[0]?.id ?? ""}
@@ -428,7 +458,7 @@ export function AnalyticsPage() {
   const rs = list.data;
   const n = rs.length;
   const count = (s: string) => rs.filter((r) => r.status === s).length;
-  const active = count("ACTIVE") + count("PROVISIONING"), pending = count("PENDING_APPROVAL"), rejected = count("REJECTED");
+  const active = count("ACTIVE") + count("PROVISIONING") + count("SCHEDULED") + count("COMPLETED") + count("REVOKED"), pending = count("PENDING_APPROVAL"), rejected = count("REJECTED");
   const hours = rs.flatMap((r) => r.steps.filter((s) => s.decidedAt).map((s) => (new Date(s.decidedAt!).getTime() - new Date(r.createdAt).getTime()) / 36e5));
   const avg = hours.length ? (hours.reduce((a, b) => a + b, 0) / hours.length).toFixed(1) + " h" : "n/a";
   const moved = rs.filter((r) => r.steps.some((s) => s.note)).length;
@@ -443,7 +473,7 @@ export function AnalyticsPage() {
       <div className="tiles">
         <div className="tile r"><b>{n}</b><span>Requests</span></div>
         <div className="tile"><b>{pending}</b><span>Waiting for approval</span></div>
-        <div className="tile"><b>{active}</b><span>Approved and provisioned automatically</span></div>
+        <div className="tile"><b>{active}</b><span>Approved: provisioned automatically or scheduled</span></div>
         <div className="tile"><b>{rejected}</b><span>Rejected</span></div>
         <div className="tile"><b>{moved}</b><span>Escalated or delegated</span></div>
         <div className="tile"><b>{avg}</b><span>Average time to a decision</span></div>
