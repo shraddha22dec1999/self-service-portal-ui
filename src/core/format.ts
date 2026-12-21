@@ -33,4 +33,11 @@ export function expTxt(d: Duration, activeAt: string | null): string {
   return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+const euroFormatter = new Intl.NumberFormat("en-IE", {
+  style: "currency",
+  currency: "EUR",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+export const money = (n: number) => euroFormatter.format(n);

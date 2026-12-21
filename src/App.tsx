@@ -8,6 +8,9 @@ import { Brand, ErrorNote, Icon, Loading } from "./core/ui";
 import { AuditPage } from "./modules/audit/AuditPage";
 import { CatalogPage } from "./modules/catalogue/CatalogPages";
 import { CatalogCreationPage, ServiceDetailsPage } from "./modules/catalogue/ServicePages";
+import { DirectoryPage } from "./modules/directory/DirectoryPage";
+import { HomePage } from "./modules/home/HomePage";
+import { KnowledgePage } from "./modules/knowledge/KnowledgePage";
 import { NotificationsPage } from "./modules/notification/NotificationsPage";
 import { AnalyticsPage, ApprovalsPage, DelegationPage, MyRequestsPage } from "./modules/request/RequestPages";
 import { Login, OpaConfigPage, ProfilePage } from "./shell/ShellPages";
@@ -21,7 +24,7 @@ function App() {
   const [user, setUser] = useState(storedIdentity);
   const [me, setMe] = useState<Profile | null>(null);
   const [data, setData] = useState<DashboardData | null>(null);
-  const [route, setRoute] = useState<Route>({ page: "catalog" });
+  const [route, setRoute] = useState<Route>({ page: "home" });
   const [navOpen, setNavOpen] = useState(false);
   const [signing, setSigning] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -60,7 +63,7 @@ function App() {
       await load(id);
       saveIdentity(id);
       setUser(id);
-      setRoute({ page: "catalog" });
+      setRoute({ page: "home" });
       window.scrollTo(0, 0);
     } catch (e) {
       setLoginError(getErrorMessage(e));
@@ -79,12 +82,13 @@ function App() {
 
   const portal = useMemo<Portal | null>(() => {
     if (!user || !me || !data) return null;
-    const canNav = (page: Page) => page === "profile" || me.menus.includes(page)
+    const canNav = (page: Page) => page === "profile" || page === "home" || page === "knowledge"
+      || (page === "directory" && me.role === "admin") || me.menus.includes(page)
       || ((page === "approvals" || page === "delegation") && data.approvals.length > 0);
     return {
       user, me, data, route, toast, canNav,
       go: (next: Route) => {
-        setRoute(canNav(next.page) ? next : { page: "catalog" });
+        setRoute(canNav(next.page) ? next : { page: "home" });
         setNavOpen(false);
         window.scrollTo(0, 0);
       },
@@ -112,16 +116,16 @@ function App() {
   const { me: profile, canNav, go } = portal;
   const pendingCount = portal.data.approvals.length;
   const unread = portal.data.notifications.filter((n) => !n.read).length;
-  const page = canNav(route.page) ? route.page : "catalog";
+  const page = canNav(route.page) ? route.page : "home";
   const section = MENUS.find((item) => item.key === page)?.label ?? "Profile";
-  const workspacePages: Page[] = ["catalog", "details", "requests", "notifications", "approvals", "delegation", "audit"];
-  const managementPages: Page[] = ["create", "analytics", "opa"];
+  const workspacePages: Page[] = ["home", "catalog", "knowledge", "details", "requests", "notifications", "approvals", "delegation", "audit"];
+  const managementPages: Page[] = ["create", "analytics", "opa", "directory"];
 
   return (
     <PortalContext.Provider value={portal}>
       <div className="app">
         <aside id="main-navigation" className={`side ${navOpen ? "open" : ""}`} aria-label="Main navigation">
-          <button className="side-brand" onClick={() => go({ page: "catalog" })} aria-label="Mishcon Self Service home">
+          <button className="side-brand" onClick={() => go({ page: "home" })} aria-label="Mishcon Self Service home">
             <Brand size={32} small />
             <span>SELF-SERVICE PORTAL</span>
           </button>
@@ -173,7 +177,9 @@ function App() {
           </header>
           <main className="main">
             {loadError && <ErrorNote message={loadError} onRetry={() => void portal.reloadData()} />}
-            {page === "catalog" ? <CatalogPage />
+            {page === "home" ? <HomePage />
+              : page === "catalog" ? <CatalogPage />
+              : page === "knowledge" ? <KnowledgePage />
               : page === "details" ? <ServiceDetailsPage />
               : page === "requests" ? <MyRequestsPage />
               : page === "notifications" ? <NotificationsPage />
@@ -183,6 +189,7 @@ function App() {
               : page === "create" ? <CatalogCreationPage />
               : page === "analytics" ? <AnalyticsPage />
               : page === "opa" ? <OpaConfigPage />
+              : page === "directory" ? <DirectoryPage />
               : <ProfilePage />}
           </main>
         </div>

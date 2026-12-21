@@ -9,16 +9,18 @@ export interface Person {
 }
 
 export const people: Person[] = [
+  { id: "hr", name: "HR Operations", title: "People Team" },
   { id: "shraddha", name: "Shraddha Srivastava", title: "Solution Engineer" },
   { id: "aman", name: "Aman", title: "Solution Engineer" },
-  { id: "deepesh", name: "Deepesh", title: "Software Engineer" },
+  { id: "deepesh", name: "Deepesh", title: "Application Engineer" },
   { id: "shreya", name: "Shreya", title: "Solution Engineer" },
-  { id: "sol_engg_lead", name: "Sol Engg Lead", title: "Engineering Lead" },
   { id: "manpreet", name: "Manpreet", title: "Senior Manager (L1)" },
   { id: "amit", name: "Amit", title: "CTO (L2)" },
   { id: "super_admin_1", name: "Platform Admin 1", title: "Platform Administrator" },
-  { id: "super_admin_2", name: "Platform Admin 2", title: "Platform Administrator" },
 ];
+
+export const demoIdentityOptions = people;
+export const delegationCandidates = people.filter((p) => p.id !== "super_admin_1");
 
 const byId = new Map(people.map((p) => [p.id, p]));
 

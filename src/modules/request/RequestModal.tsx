@@ -23,18 +23,44 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   opa?: { kind: OpaKind; pick?: string };
   onClose: () => void;
 }) {
-  const { user, me, reloadData, toast, go } = usePortal();
+  const { user, me, data, reloadData, toast, go } = usePortal();
   const [justification, setJustification] = useState("");
   const [timed, setTimed] = useState(true);
   const [months, setMonths] = useState(0);
   const [days, setDays] = useState(30);
   const [backup, setBackup] = useState("");
+  const [directoryGroupName, setDirectoryGroupName] = useState("");
+  const [directoryGroupDescription, setDirectoryGroupDescription] = useState("");
+  const [directoryTargetUser, setDirectoryTargetUser] = useState("");
+  const [directoryRequiredKts, setDirectoryRequiredKts] = useState("");
+  const [lastWorkingDay, setLastWorkingDay] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const config = useLoad(() => (opa ? bffApi.opa(user) : Promise.resolve(null)), [opa?.kind]);
   const [opaForm, setOpaForm] = useState<OpaForm | null>(null);
   const form = opaForm ?? (opa && config.data ? initialOpaForm(opa.kind, config.data, opa.pick) : null);
+  const groupCreate = capability.name === "Create an AD group" && option !== "Change group owner";
+  const groupOwnerChange = capability.name === "Create an AD group" && option === "Change group owner";
+  const memberChange = capability.name === "Add member to AD group";
+  const joinerJourney = capability.name === "Joiner journey";
+  const leaverJourney = capability.name === "Leaver journey";
+  const lifecycleAction = joinerJourney || leaverJourney;
+  const directoryAction = groupCreate || groupOwnerChange || memberChange;
+  const targetedAction = directoryAction;
+  const removeMember = memberChange && option === "Remove a member";
+  const durationAllowed = !opa && !groupCreate && !groupOwnerChange && !removeMember && !lifecycleAction;
+  const forceTimed = memberChange && option === "Add a member for a limited time";
+  const duplicate = opa ? undefined : data.mine.find((request) => {
+    if (request.requester !== user || request.catalogueId !== catalogue.id
+        || request.capability !== capability.name || request.option !== option) return false;
+    const stillOpen = request.status === "PENDING_APPROVAL" || request.status === "PROVISIONING"
+      || (request.status === "ACTIVE" && (!request.expiresAt || Date.parse(request.expiresAt) > Date.now()));
+    if (!stillOpen) return false;
+    const normalize = (value: string | null) => value?.trim().toLowerCase() ?? "";
+    return normalize(request.directoryGroupName) === normalize(directoryAction ? directoryGroupName : null)
+      && normalize(request.directoryTargetUser) === normalize(targetedAction ? directoryTargetUser : null);
+  });
 
   const l1 = me.approvers.L1, l2 = me.approvers.L2;
   const merged = l1.length === l2.length && l1.every((x) => l2.includes(x));
@@ -47,7 +73,14 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
     if (!backup.trim()) errs.bk = "Backup owner is mandatory.";
     else if (!backupId) errs.bk = "Pick a name from the employee list.";
     else if (backupId === user) errs.bk = "Backup owner must be someone other than you.";
-    if (!opa && timed && months === 0 && days === 0) errs.dur = "Choose at least 1 day or 1 month, or select Permanent access.";
+    if (groupCreate && !directoryGroupName.trim()) errs.group = "Enter the new group name.";
+    if (groupCreate && !directoryGroupDescription.trim()) errs.groupDescription = "Enter a group description.";
+    if ((groupOwnerChange || memberChange) && !directoryGroupName.trim()) errs.group = "Enter the AD group name.";
+    if ((groupOwnerChange || memberChange) && !directoryTargetUser.trim()) errs.targetUser = "Enter the target username.";
+    if (leaverJourney && !lastWorkingDay) errs.lastWorkingDay = "Choose your last working day.";
+    if (leaverJourney && lastWorkingDay && lastWorkingDay < new Date().toISOString().slice(0, 10))
+      errs.lastWorkingDay = "Last working day cannot be in the past.";
+    if (durationAllowed && timed && months === 0 && days === 0) errs.dur = "Choose at least 1 day or 1 month, or select permanent access.";
     let change: { path: string; value: unknown } | null = null;
     if (opa) {
       if (!form || !config.data) errs.opa = "The OPA configuration has not loaded yet.";
@@ -68,9 +101,18 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         option,
         justification: justification.trim(),
         backupOwner: backupId,
-        permanent: opa ? true : !timed,
-        months: opa || !timed ? 0 : months,
-        days: opa || !timed ? 0 : days,
+        permanent: opa || groupCreate || groupOwnerChange || removeMember || joinerJourney ? true : !timed,
+        months: opa || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !timed ? 0 : months,
+        days: opa || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !timed ? 0 : days,
+        ...(directoryAction ? {
+          directoryGroupName: directoryGroupName.trim(),
+          ...(groupCreate ? {
+            directoryGroupDescription: directoryGroupDescription.trim(),
+            directoryRequiredKts: [...new Set(directoryRequiredKts.split(/\r?\n/).map((kt) => kt.trim()).filter(Boolean))],
+          } : {}),
+          ...((groupOwnerChange || memberChange) ? { directoryTargetUser: directoryTargetUser.trim() } : {}),
+        } : {}),
+        ...(leaverJourney ? { lastWorkingDay } : {}),
         ...(change ? { opaPath: change.path, opaValue: change.value } : {}),
       });
       await reloadData();
@@ -89,6 +131,9 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
       <h2>{capability.name}</h2>
       <p className="sub" style={{ marginTop: 4 }}>{catalogue.name} · <RiskBadge risk={capability.risk} /></p>
       <div className="note"><b>You are requesting:</b> {option}</div>
+      {duplicate && <div className="note" role="status">
+        This access is already covered by {duplicate.id}. You can request it again after that request is closed or expires.
+      </div>}
       {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
 
       {opa && (config.error ? <ErrorNote message={config.error} onRetry={config.reload} />
@@ -96,17 +141,76 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         : <OpaFields form={form} config={config.data} errors={errors} onChange={setOpaForm} />)}
       <FieldError text={errors.opa} />
 
+      {directoryAction && (
+        <div className="pc" style={{ marginTop: 16 }}>
+          <h3>Directory request details</h3>
+          <p className="hint">Approved changes affect only the local directory simulator. No AD, Intune, or PeopleHub connection is configured.</p>
+          <label className="f" htmlFor="directory-group">AD group name <i>*</i></label>
+          <input className="fld" id="directory-group" value={directoryGroupName}
+            onChange={(e) => setDirectoryGroupName(e.target.value)} autoComplete="off" />
+          <FieldError text={errors.group} />
+          {groupCreate && (
+            <>
+              <label className="f" htmlFor="directory-description">Description <i>*</i></label>
+              <textarea className="fld" id="directory-description" value={directoryGroupDescription}
+                onChange={(e) => setDirectoryGroupDescription(e.target.value)} />
+              <FieldError text={errors.groupDescription} />
+              <label className="f" htmlFor="directory-kts">Required KTs (one per line)</label>
+              <textarea className="fld" id="directory-kts" value={directoryRequiredKts}
+                onChange={(e) => setDirectoryRequiredKts(e.target.value)} placeholder="Leave blank if no KT is required" />
+              <div className="hint">Membership requests are blocked until every listed KT is recorded complete.</div>
+            </>
+          )}
+
+          {(groupOwnerChange || memberChange) && (
+            <>
+              <label className="f" htmlFor="directory-target-user">
+                {groupOwnerChange ? "New owner username" : "Employee username"} <i>*</i>
+              </label>
+              <input className="fld" id="directory-target-user" value={directoryTargetUser}
+                onChange={(e) => setDirectoryTargetUser(e.target.value)} autoComplete="off" />
+              <FieldError text={errors.targetUser} />
+              {memberChange && <div className="hint">Use the same form for a new joiner or an existing employee.</div>}
+            </>
+          )}
+        </div>
+      )}
+
+      {lifecycleAction && (
+        <div className="pc" style={{ marginTop: 16 }}>
+          <h3>{joinerJourney ? "Your joiner request" : "Your resignation"}</h3>
+          <p className="hint">
+            {joinerJourney
+              ? "You are raising this request for your own onboarding."
+              : "You are raising this request for your own resignation. Access will be removed automatically on your last working day."}
+          </p>
+          {leaverJourney && (
+            <>
+              <label className="f" htmlFor="last-working-day">Last working day <i>*</i></label>
+              <input className="fld" id="last-working-day" type="date" value={lastWorkingDay}
+                min={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setLastWorkingDay(e.target.value)} />
+              <FieldError text={errors.lastWorkingDay} />
+            </>
+          )}
+        </div>
+      )}
+
       <label className="f" htmlFor="just">Justification <i>*</i></label>
       <textarea className="fld" id="just" placeholder="Why do you need this?" value={justification} onChange={(e) => setJustification(e.target.value)} />
       <FieldError text={errors.just} />
 
-      {!opa && (
+      {durationAllowed && (
         <>
-          <label className="f" htmlFor="dtype">Duration <i>*</i></label>
-          <select className="fld" id="dtype" value={timed ? "timed" : "perm"} onChange={(e) => setTimed(e.target.value === "timed")}>
-            <option value="timed">For a period</option>
-            <option value="perm">Permanent access</option>
-          </select>
+          {!forceTimed && (
+            <>
+              <label className="f" htmlFor="dtype">Duration <i>*</i></label>
+              <select className="fld" id="dtype" value={timed ? "timed" : "perm"} onChange={(e) => setTimed(e.target.value === "timed")}>
+                <option value="timed">For a period</option>
+                <option value="perm">Permanent access</option>
+              </select>
+            </>
+          )}
           {timed && (
             <>
               <div className="row" style={{ marginTop: 10 }}>
@@ -149,7 +253,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
 
       <div className="mact">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
-        <button className="btn" onClick={() => void submit()} disabled={busy}>{busy ? <span className="spin" /> : null}Submit request</button>
+        <button className="btn" onClick={() => void submit()} disabled={busy || !!duplicate}>{busy ? <span className="spin" /> : null}Submit request</button>
       </div>
     </Modal>
   );

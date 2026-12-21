@@ -29,7 +29,17 @@ export interface PortalRequest {
   status: RequestStatus;
   createdAt: string;
   decidedAt: string | null;
+  expiresAt: string | null;
   opaPath: string | null;
+  cmdbCiId: string | null;
+  cmdbUrl: string | null;
+  freshserviceServiceItemId: string | null;
+  freshserviceUrl: string | null;
+  directoryGroupName: string | null;
+  directoryGroupDescription: string | null;
+  directoryTargetUser: string | null;
+  directoryRequiredKts: string[];
+  lastWorkingDay: string | null;
   steps: ApprovalStep[];
 }
 
@@ -45,6 +55,11 @@ export interface CreateRequestInput {
   /** Only for OPA configuration changes. */
   opaPath?: string;
   opaValue?: unknown;
+  directoryGroupName?: string;
+  directoryGroupDescription?: string;
+  directoryTargetUser?: string;
+  directoryRequiredKts?: string[];
+  lastWorkingDay?: string;
 }
 
 export type Scope = "mine" | "approvals" | "decided" | "involved" | "all";

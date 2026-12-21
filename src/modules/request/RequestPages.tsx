@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { bffApi } from "../../bff/api";
 import { durTxt, expTxt, fmt, getErrorMessage } from "../../core/format";
-import { displayUser, displayUsers, humanize, people, titleOf } from "../../core/identity";
+import { delegationCandidates, displayUser, displayUsers, humanize, titleOf } from "../../core/identity";
 import { ROLE_SHORT, usePortal } from "../../core/portal";
 import { Empty, ErrorNote, FieldError, Icon, Loading, Modal, RiskBadge, useLoad } from "../../core/ui";
+import { notificationApi } from "../notification/api";
 import { provisioningApi } from "../provisioning/api";
 import { requestApi } from "./api";
 import { Chain, Meta, StatusBadge, decisionLabel, durationOf } from "./parts";
@@ -13,11 +14,11 @@ type Action = { kind: "decide"; request: PortalRequest; decision: "APPROVED" | "
 
 /** Approve, reject and delegate dialogs. `onDone` runs after a successful change. */
 function ActionModal({ action, onClose, onDone }: { action: Action; onClose: () => void; onDone: () => void }) {
-  const { user, reloadData, toast } = usePortal();
+  const { user, data, reloadData, toast } = usePortal();
   const r = action.request;
   const current = r.steps.find((s) => s.current);
   const [comment, setComment] = useState("");
-  const [to, setTo] = useState(() => people.find((p) => p.id !== r.requester && !current?.assignees.includes(p.id))?.id ?? "");
+  const [to, setTo] = useState(() => delegationCandidates.find((p) => p.id !== r.requester && !current?.assignees.includes(p.id))?.id ?? "");
   const [error, setError] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,10 +33,19 @@ function ActionModal({ action, onClose, onDone }: { action: Action; onClose: () 
     try {
       if (action.kind === "decide") await requestApi.decide(user, r.id, action.decision, comment.trim());
       else await requestApi.delegate(user, r.id, to);
+      const readResults = await Promise.allSettled(data.notifications
+        .filter((n) => !n.read && n.approvalRequired && n.requestId === r.id)
+        .map((n) => notificationApi.markRead(user, n.id)));
+      const readFailure = readResults.find((result) => result.status === "rejected");
       await reloadData();
       onDone();
       onClose();
-      toast(action.kind === "decide" ? `${r.id} ${decisionLabel(action.decision).toLowerCase()}` : `${r.id} delegated to ${displayUser(to)}`);
+      const message = action.kind === "decide"
+        ? `${r.id} ${decisionLabel(action.decision).toLowerCase()}`
+        : `${r.id} delegated to ${displayUser(to)}`;
+      toast(readFailure
+        ? `${message}, but the approval notification could not be marked read: ${getErrorMessage(readFailure.reason)}`
+        : message);
     } catch (e) {
       setFailure(getErrorMessage(e));
     } finally {
@@ -61,9 +71,9 @@ function ActionModal({ action, onClose, onDone }: { action: Action; onClose: () 
           {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
           <label className="f" htmlFor="to">Delegate to <i>*</i></label>
           <select className="fld" id="to" value={to} onChange={(e) => setTo(e.target.value)}>
-            {people.filter((p) => p.id !== r.requester && !current?.assignees.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {delegationCandidates.filter((p) => p.id !== r.requester && !current?.assignees.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <div className="hint">Any employee except the requester. OPA checks the delegation.</div>
+          <div className="hint">Choose a colleague other than the requester. OPA checks the delegation.</div>
         </>
       )}
       <div className="mact">
@@ -240,6 +250,21 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
     }
   }
 
+  async function revokeLeaver() {
+    try {
+      await requestApi.revokeLeaver(user, r.id);
+      await reloadData();
+      details.reload();
+      toast("Leaver access revoked immediately");
+    } catch (e) {
+      toast(getErrorMessage(e));
+    }
+  }
+
+  const canRevokeLeaver = r.capability === "Leaver journey" && r.status === "ACTIVE"
+      && jobs.some((job) => job.status === "SUCCEEDED")
+      && (me.role === "admin" || me.role === "l1" || me.role === "l2" || me.team_ids.includes("people"));
+
   return (
     <>
       {back}
@@ -251,14 +276,35 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
       {pending && r.requester === me.id && (
         <div className="acts" style={{ margin: "0 0 18px" }}><button className="btn ghost sm" onClick={() => void cancel(r, details.reload)}>Cancel request</button></div>
       )}
+      {canRevokeLeaver && (
+        <div className="acts" style={{ margin: "0 0 18px" }}>
+          <button className="btn ghost sm" onClick={() => void revokeLeaver()}>Revoke access now</button>
+        </div>
+      )}
       <div className="pg">
         <div className="pc"><h3>Request</h3><dl className="kv">
           <dt>Catalogue</dt><dd>{r.catalogueName ?? catalogue?.name ?? r.catalogueId}</dd>
           <dt>Capability</dt><dd>{r.capability}</dd>
           <dt>Option</dt><dd>{r.option}</dd>
+          {r.directoryGroupName && <><dt>AD group</dt><dd>{r.directoryGroupName}</dd></>}
+          {r.directoryGroupDescription && <><dt>Group description</dt><dd>{r.directoryGroupDescription}</dd></>}
+          {r.directoryTargetUser && <><dt>{r.capability === "Joiner journey" || r.capability === "Leaver journey"
+            ? "Target employee" : "Target user"}</dt><dd>{r.directoryTargetUser}</dd></>}
+          {r.directoryRequiredKts.length > 0 && <><dt>Required KTs</dt><dd>{r.directoryRequiredKts.join(", ")}</dd></>}
+          {r.lastWorkingDay && <><dt>Last working day</dt><dd>{new Date(`${r.lastWorkingDay}T00:00:00Z`)
+            .toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })}</dd></>}
           <dt>Risk</dt><dd><RiskBadge risk={r.risk} /></dd>
           <dt>Duration</dt><dd>{durTxt(durationOf(r))}</dd>
-          <dt>Expires</dt><dd>{r.status === "ACTIVE" ? (grant?.expiresAt ? new Date(grant.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : expTxt(durationOf(r), r.decidedAt)) : "Not active yet"}</dd>
+          <dt>Expires</dt><dd>{r.status === "ACTIVE" ? (r.expiresAt
+            ? new Date(r.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+            : grant?.expiresAt ? new Date(grant.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+              : expTxt(durationOf(r), r.decidedAt)) : "Not active yet"}</dd>
+          {r.cmdbCiId && <><dt>CMDB CI</dt><dd>{r.cmdbUrl
+            ? <a className="lnk" href={r.cmdbUrl} target="_blank" rel="noopener noreferrer">{r.cmdbCiId} &nearr;</a>
+            : r.cmdbCiId}</dd></>}
+          {r.freshserviceServiceItemId && <><dt>Freshservice item</dt><dd>{r.freshserviceUrl
+            ? <a className="lnk" href={r.freshserviceUrl} target="_blank" rel="noopener noreferrer">{r.freshserviceServiceItemId} &nearr;</a>
+            : r.freshserviceServiceItemId}</dd></>}
           <dt>Submitted</dt><dd>{fmt(r.createdAt)}</dd>
         </dl></div>
         <div className="pc"><h3>People</h3><dl className="kv">
@@ -346,7 +392,7 @@ export function DelegationPage() {
 
   async function delegate(r: PortalRequest) {
     const cur = r.steps.find((s) => s.current);
-    const to = targets[r.id] ?? people.find((p) => p.id !== r.requester && !cur?.assignees.includes(p.id))?.id;
+    const to = targets[r.id] ?? delegationCandidates.find((p) => p.id !== r.requester && !cur?.assignees.includes(p.id))?.id;
     if (!to) return;
     try {
       await requestApi.delegate(user, r.id, to);
@@ -383,7 +429,7 @@ export function DelegationPage() {
           <tbody>
             {data.approvals.map((r) => {
               const cur = r.steps.find((s) => s.current);
-              const options = people.filter((p) => p.id !== r.requester && !cur?.assignees.includes(p.id));
+              const options = delegationCandidates.filter((p) => p.id !== r.requester && !cur?.assignees.includes(p.id));
               return (
                 <tr key={r.id}>
                   <td>{r.id}<br /><span className="mut">{r.capability}: {r.option}</span></td>

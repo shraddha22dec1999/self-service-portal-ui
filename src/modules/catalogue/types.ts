@@ -34,10 +34,21 @@ export interface ToolEntry {
   description: string;
 }
 
+export interface IntegrationLinks {
+  cmdbCiId: string | null;
+  cmdbUrl: string | null;
+  freshserviceServiceItemId: string | null;
+  freshserviceUrl: string | null;
+  academyCourseId: string | null;
+  academyUrl: string | null;
+  knowledgeBaseUrl: string | null;
+}
+
 export interface CreateCatalogueInput {
   name: string;
   department: string;
   businessUnit: string;
+  teamId: string;
   l1: string;
   l2: string;
   description: string;

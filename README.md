@@ -17,11 +17,14 @@ src/
   bff/                    endpoints the BFF serves itself: /me (OPA profile) and the screen
                           aggregates under /api/v1/bff
   modules/
+    home/                 role-aware workspace dashboard: approvals, requests, access expiry
+    knowledge/            searchable service resources, Academy and knowledge-base links
     catalogue/            catalog-service       catalogue and card pages, Service details
-                                                (team, billing), Catalogue creation
+                                                (team, billing, integration mappings), Catalogue creation
     request/              request-service       request form (incl. OPA changes), My requests,
                                                 Approvals, Delegating approver, Analytics
     provisioning/         provisioning-service  api and types (job retry)
+    directory/            provisioning-service  super-admin directory inventory, lookups and KT records
     notification/         notification-service  Notifications page
     audit/                audit-service         Audit trail page (filter, CSV, verify chain)
 ```
@@ -32,8 +35,19 @@ request module's `RequestModal`. Types may be shared across modules.
 The backend keeps ids (`shraddha`, `app_engg_catalogue`); the UI shows names from
 `core/identity.ts` and catalogue names from the backend.
 
-Which menus you see, which catalogues you see and whether you see billing all come from OPA.
-Nothing about roles is hard-coded in the UI.
+OPA controls management menus, catalogue visibility, and billing access. Home and Knowledge &
+learning are universal portal pages; service resources shown there are still limited to catalogues
+the current user can view.
+
+The Home dashboard surfaces the signed-in user's approvals, request states, notifications, and
+provisioning-reported expiry dates. Knowledge & learning searches visible service resources and
+owner-maintained Academy/knowledge links. Integration mappings are link-outs and correlation
+references only; Freshservice ticket creation/status sync, CMDB synchronization, and Academy
+completion checks require the organization's endpoints and credentials and are not enabled here.
+
+Directory group lookup and manual KT-completion records are super-admin-only and operate on the
+local simulator. Group changes raised through the Identity & Access catalogue retain the normal
+approval workflow.
 
 ## Run locally
 
@@ -66,8 +80,8 @@ ID is sent as `X-User` to the BFF. This is a local development identity picker, 
 authentication; the backend must be configured for OIDC before this UI is exposed to other users.
 
 Requests, approval decisions, provisioning jobs, notifications and audit entries come from the
-backend APIs. Their storage is H2 in memory, so service restarts clear that service's data. The
-sample provisioning connector records a result but does not change access in external systems.
+backend APIs and are stored in PostgreSQL. The sample provisioning connector records a result but
+does not change access in external systems.
 
 ## Build
 
