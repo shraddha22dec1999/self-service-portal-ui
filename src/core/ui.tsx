@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getErrorMessage } from "./format";
 
 const ICONS: Record<string, ReactNode> = {
+  home: <><path d="m3 10 9-7 9 7" /><path d="M5 9.5V21h14V9.5M9 21v-7h6v7" /></>,
+  book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z" /><path d="M4 5.5v14A2.5 2.5 0 0 1 6.5 17H20" /></>,
   grid: <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /></>,
   file: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h8" /></>,
   check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
@@ -44,7 +46,7 @@ export function DeptLogo({ dept, size = 22 }: { dept: string; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={`${dept} logo`}>
       <rect width="24" height="24" rx="12" fill={d.c} />
-      <text x="12" y="15.5" textAnchor="middle" fontFamily="Montserrat,Inter,sans-serif" fontWeight="700" fontSize="9" fill="#fff">{d.g}</text>
+      <text x="12" y="15.5" textAnchor="middle" fontFamily="Manrope,system-ui,sans-serif" fontWeight="700" fontSize="9" fill="#fff">{d.g}</text>
     </svg>
   );
 }

@@ -1,4 +1,5 @@
 import { request } from "../../core/http";
+import type { ProvisioningJob } from "../provisioning/types";
 import type { CreateRequestInput, PortalRequest, Scope } from "./types";
 
 /** request-service, through the BFF. */
@@ -13,4 +14,6 @@ export const requestApi = {
     request<PortalRequest>(user, `/api/v1/requests/${encodeURIComponent(id)}/delegate`, { method: "POST", body: { to } }),
   cancel: (user: string, id: string) =>
     request<PortalRequest>(user, `/api/v1/requests/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  revokeLeaver: (user: string, id: string) =>
+    request<ProvisioningJob>(user, `/api/v1/bff/requests/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
 };

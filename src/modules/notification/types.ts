@@ -4,4 +4,6 @@ export interface Notification {
   body: string;
   createdAt: string;
   read: boolean;
+  requestId: string | null;
+  approvalRequired: boolean;
 }
