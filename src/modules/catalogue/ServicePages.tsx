@@ -5,23 +5,25 @@ import { displayUser, displayUsers, people, titleOf } from "../../core/identity"
 import { usePortal } from "../../core/portal";
 import { DeptLogo, Empty, ErrorNote, FieldError, Loading, RiskBadge, departments, useLoad } from "../../core/ui";
 import { catalogueApi } from "./api";
-import type { Billing } from "./types";
+import type { Billing, IntegrationLinks } from "./types";
 
-type Tab = "team" | "services" | "links" | "billing";
-const TABS: [Tab, string][] = [["team", "Team and roles"], ["services", "Services provided"], ["links", "Tools & resources"], ["billing", "Billing & Cost"]];
+type Tab = "team" | "services" | "links" | "integrations" | "billing";
+const TABS: [Tab, string][] = [["team", "Team and roles"], ["services", "Services provided"], ["links", "Tools & resources"], ["integrations", "Integrations"], ["billing", "Billing & Cost"]];
 const ROLE_RANK: Record<string, number> = { "Catalogue owner": 0, "L1 approver": 1, "L2 approver": 2, "Team member": 3 };
 
 /** Who runs a service, what it provides, where its code and boards live, and what it costs. */
 export function ServiceDetailsPage() {
-  const { user, data, route, go } = usePortal();
+  const { user, me, data, route, go } = usePortal();
   const [tab, setTab] = useState<Tab>("team");
   const visible = data.catalogues;
   const selected = visible.find((c) => c.id === route.catalogueId)?.id ?? visible[0]?.id;
   const details = useLoad(() => (selected ? bffApi.serviceDetails(user, selected) : Promise.resolve(null)), [selected, data]);
-
-  if (!selected) return <Empty title="No services to show" />;
   const d = details.data;
   const c = d?.catalogue;
+  const servicePeople = d?.people ?? [];
+
+  if (!selected) return <Empty title="No services to show" />;
+  const canManageIntegrations = !!c && (me.role === "admin" || c.creator === user);
 
   return (
     <>
@@ -53,7 +55,7 @@ export function ServiceDetailsPage() {
                 <div className="tw"><table>
                   <thead><tr><th>Name</th><th>Title</th><th>Role in this service</th><th>Status</th></tr></thead>
                   <tbody>
-                    {[...d.people].sort((a, b) => Math.min(...a.roles.map((r) => ROLE_RANK[r] ?? 9)) - Math.min(...b.roles.map((r) => ROLE_RANK[r] ?? 9))).map((p) => (
+                    {[...servicePeople].sort((a, b) => Math.min(...a.roles.map((r) => ROLE_RANK[r] ?? 9)) - Math.min(...b.roles.map((r) => ROLE_RANK[r] ?? 9))).map((p) => (
                       <tr key={p.id}>
                         <td><b>{displayUser(p.id)}</b></td>
                         <td>{titleOf(p.id)}</td>
@@ -65,7 +67,7 @@ export function ServiceDetailsPage() {
                 </table></div>
                 <p className="hint">
                   {d.team ? <>Owning team: <b>{d.team.name}</b> (L1 {displayUsers(d.team.l1) || "none"}, L2 {displayUsers(d.team.l2) || "none"}). </> : null}
-                  Super admins ({displayUsers(d.superAdmins)}) are global. They belong to no team and can act on every service. Team and roles come from OPA.
+                  Platform admin ({displayUsers(d.superAdmins)}) has global access to every service and is not assigned to a team. Team and roles come from OPA.
                 </p>
               </>
             )}
@@ -102,6 +104,10 @@ export function ServiceDetailsPage() {
                 <p className="hint">These are placeholder links for the demo. Each team will add its real GitHub repository, Jira board and other links.</p>
               </>
             ) : <Empty title="No tools or resources yet">The service owner has not added a GitHub repository or Jira board.</Empty>)}
+            {tab === "integrations" && (
+              <IntegrationSettings key={selected} user={user} catalogueId={selected} links={d.integrationLinks}
+                canManage={canManageIntegrations} onSaved={details.reload} />
+            )}
             {tab === "billing" && (!d.billingAllowed
               ? <Empty title="Billing & Cost is restricted">OPA shows it to approvers and super admins. Ask your L1 approver if you need these numbers.</Empty>
               : !d.billing ? <Empty title="Billing is not set up for this service">Ask the service owner to add a cost centre.</Empty>
@@ -109,6 +115,114 @@ export function ServiceDetailsPage() {
           </>
         )}
     </>
+  );
+}
+
+function IntegrationSettings({ user, catalogueId, links, canManage, onSaved }: {
+  user: string;
+  catalogueId: string;
+  links: IntegrationLinks;
+  canManage: boolean;
+  onSaved: () => void;
+}) {
+  const { toast } = usePortal();
+  const [form, setForm] = useState(links);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+
+  function setField(key: keyof IntegrationLinks, value: string) {
+    setForm((current) => ({ ...current, [key]: value || null }));
+  }
+
+  async function save() {
+    setBusy(true);
+    setFailure("");
+    try {
+      await catalogueApi.updateIntegrations(user, catalogueId, form);
+      onSaved();
+      toast("Service integration links updated");
+    } catch (error) {
+      setFailure(getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="pg">
+      <div className="pc">
+        <h3>Service integrations</h3>
+        <p className="hint" style={{ marginBottom: 16 }}>
+          Add service identifiers and direct links. These mappings provide context in requests; they do not create Freshservice tickets or synchronize CMDB or Academy records.
+        </p>
+        {failure && <ErrorNote message={failure} />}
+        {canManage ? (
+          <>
+            <div className="row">
+              <div>
+                <label className="f" htmlFor="cmdb-ci">CMDB CI ID</label>
+                <input className="fld" id="cmdb-ci" maxLength={128} value={form.cmdbCiId ?? ""}
+                  onChange={(e) => setField("cmdbCiId", e.target.value)} />
+              </div>
+              <div>
+                <label className="f" htmlFor="cmdb-url">CMDB record URL</label>
+                <input className="fld" id="cmdb-url" type="url" maxLength={500} value={form.cmdbUrl ?? ""}
+                  onChange={(e) => setField("cmdbUrl", e.target.value)} placeholder="https://…" />
+              </div>
+            </div>
+            <div className="row">
+              <div>
+                <label className="f" htmlFor="freshservice-item">Freshservice service item ID</label>
+                <input className="fld" id="freshservice-item" maxLength={128} value={form.freshserviceServiceItemId ?? ""}
+                  onChange={(e) => setField("freshserviceServiceItemId", e.target.value)} />
+              </div>
+              <div>
+                <label className="f" htmlFor="freshservice-url">Freshservice service URL</label>
+                <input className="fld" id="freshservice-url" type="url" maxLength={500} value={form.freshserviceUrl ?? ""}
+                  onChange={(e) => setField("freshserviceUrl", e.target.value)} placeholder="https://…" />
+              </div>
+            </div>
+            <div className="row">
+              <div>
+                <label className="f" htmlFor="academy-course">Academy course ID</label>
+                <input className="fld" id="academy-course" maxLength={128} value={form.academyCourseId ?? ""}
+                  onChange={(e) => setField("academyCourseId", e.target.value)} />
+              </div>
+              <div>
+                <label className="f" htmlFor="academy-url">Academy course URL</label>
+                <input className="fld" id="academy-url" type="url" maxLength={500} value={form.academyUrl ?? ""}
+                  onChange={(e) => setField("academyUrl", e.target.value)} placeholder="https://…" />
+              </div>
+            </div>
+            <label className="f" htmlFor="knowledge-url">Knowledge base URL</label>
+            <input className="fld" id="knowledge-url" type="url" maxLength={500} value={form.knowledgeBaseUrl ?? ""}
+              onChange={(e) => setField("knowledgeBaseUrl", e.target.value)} placeholder="https://…" />
+            <div className="mact"><button className="btn" onClick={() => void save()} disabled={busy}>
+              {busy ? "Saving…" : "Save integration links"}
+            </button></div>
+          </>
+        ) : <p className="mut">Only the catalogue owner or a super admin can edit these mappings.</p>}
+      </div>
+      <div className="pc">
+        <h3>Current links</h3>
+        <IntegrationLink label="CMDB" id={links.cmdbCiId} url={links.cmdbUrl} />
+        <IntegrationLink label="Freshservice" id={links.freshserviceServiceItemId} url={links.freshserviceUrl} />
+        <IntegrationLink label="Mishcon Learning Academy" id={links.academyCourseId} url={links.academyUrl} />
+        <IntegrationLink label="Knowledge base" id={null} url={links.knowledgeBaseUrl} />
+        <p className="hint" style={{ marginTop: 16 }}>Keep API credentials in server-side configuration, never in these catalogue fields.</p>
+      </div>
+    </div>
+  );
+}
+
+function IntegrationLink({ label, id, url }: { label: string; id: string | null; url: string | null }) {
+  return (
+    <div style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
+      <b>{label}</b>
+      {id && <span className="mono mut" style={{ marginLeft: 8 }}>{id}</span>}
+      {url ? <div><a className="lnk" href={url} target="_blank" rel="noopener noreferrer">Open link &nearr;</a></div>
+        : <div className="hint">No link configured</div>}
+    </div>
   );
 }
 
@@ -154,14 +268,21 @@ function BillingView({ billing: b }: { billing: Billing }) {
   );
 }
 
-/** Create a catalogue. It starts visible to the creator's team; widen it with an OPA request. */
+/** Create a catalogue for a team the user manages; widen visibility with an OPA request. */
 export function CatalogCreationPage() {
   const { user, me, data, reloadData, toast, go } = usePortal();
-  const [f, setF] = useState({ name: "", department: "", businessUnit: "", description: "", l1: "", l2: "" });
+  const [f, setF] = useState(() => {
+    const team = me.catalogue_teams[0];
+    return {
+      name: "", department: "", businessUnit: "", description: "",
+      teamId: team?.id ?? "", l1: team?.l1[0] ?? "", l2: team?.l2[0] ?? "",
+    };
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  const selectedTeam = me.catalogue_teams.find((team) => team.id === f.teamId);
   const mine = me.role === "admin" ? data.catalogues : data.catalogues.filter((c) => c.creator === me.id);
 
   async function save() {
@@ -171,6 +292,7 @@ export function CatalogCreationPage() {
     if (!f.department) e.department = "Choose a department.";
     if (!f.businessUnit.trim()) e.businessUnit = "Business unit is mandatory.";
     if (!f.description.trim()) e.description = "Description is mandatory.";
+    if (!f.teamId) e.teamId = "Choose a team you manage.";
     if (!f.l1) e.l1 = "Choose an L1 approver.";
     if (!f.l2) e.l2 = "Choose an L2 approver.";
     else if (f.l1 === f.l2) e.l2 = "L1 and L2 must be different people.";
@@ -181,7 +303,7 @@ export function CatalogCreationPage() {
     try {
       const c = await catalogueApi.create(user, {
         name: f.name.trim(), department: f.department, businessUnit: f.businessUnit.trim(),
-        description: f.description.trim(), l1: f.l1, l2: f.l2,
+        teamId: f.teamId, description: f.description.trim(), l1: f.l1, l2: f.l2,
       });
       await reloadData();
       go({ page: "catalog", catalogueId: c.id });
@@ -196,16 +318,25 @@ export function CatalogCreationPage() {
   const select = (id: "l1" | "l2") => (
     <select className="fld" id={id} value={f[id]} onChange={(e) => set({ [id]: e.target.value })}>
       <option value="">Choose</option>
-      {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      {people.filter((p) => selectedTeam?.[id].includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
   );
 
   return (
     <>
-      <div className="ph"><div><h1>Catalog creation</h1><p className="lead">Create a catalogue for a team. All fields are mandatory. You can add capabilities to a catalogue you created. A new catalogue starts visible to your team only. Widen it with an OPA Configurations request.</p></div></div>
+      <div className="ph"><div><h1>Catalog creation</h1><p className="lead">Team managers can create a catalogue for a team they lead. It starts visible to that team; widen visibility with an OPA Configurations request.</p></div></div>
       <div className="pg">
         <div className="pc"><h3>New catalogue</h3>
           {failure && <ErrorNote message={failure} />}
+          <label className="f" htmlFor="catalogue-team">Owning team <i>*</i></label>
+          <select className="fld" id="catalogue-team" value={f.teamId} onChange={(e) => {
+            const team = me.catalogue_teams.find((item) => item.id === e.target.value);
+            set({ teamId: e.target.value, l1: team?.l1[0] ?? "", l2: team?.l2[0] ?? "" });
+          }}>
+            <option value="">Choose a team</option>
+            {me.catalogue_teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+          </select>
+          <FieldError text={errors.teamId} />
           <label className="f" htmlFor="cn">Catalogue name <i>*</i></label>
           <input className="fld" id="cn" value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Data Platform" />
           <FieldError text={errors.name} />

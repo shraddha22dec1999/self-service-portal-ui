@@ -49,7 +49,17 @@ export interface PortalRequest {
   status: RequestStatus;
   createdAt: string;
   decidedAt: string | null;
+  expiresAt: string | null;
   opaPath: string | null;
+  cmdbCiId: string | null;
+  cmdbUrl: string | null;
+  freshserviceServiceItemId: string | null;
+  freshserviceUrl: string | null;
+  directoryGroupName: string | null;
+  directoryGroupDescription: string | null;
+  directoryTargetUser: string | null;
+  directoryRequiredKts: string[];
+  lastWorkingDay: string | null;
   steps: ApprovalStep[];
   /** Set on joiner and leaver requests. */
   person: PersonChange | null;
@@ -69,6 +79,11 @@ export interface CreateRequestInput {
   opaValue?: unknown;
   /** Only for "Onboard a joiner" (name, title, team, date) and "Offboard a leaver" (id, date). */
   person?: { id?: string; name?: string; title?: string; team?: string; date: string };
+  directoryGroupName?: string;
+  directoryGroupDescription?: string;
+  directoryTargetUser?: string;
+  directoryRequiredKts?: string[];
+  lastWorkingDay?: string;
 }
 
 export type Scope = "mine" | "approvals" | "decided" | "involved" | "all";

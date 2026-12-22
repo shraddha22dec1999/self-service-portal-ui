@@ -89,7 +89,6 @@ function CatalogHome() {
   const { me, data, go } = usePortal();
   const [q, setQ] = useState("");
   const [department, setDepartment] = useState("All teams");
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [pick, setPick] = useState<Pick | null>(null);
   const query = q.trim().toLowerCase();
   const departments = [...new Set(data.catalogues.map((catalogue) => catalogue.department))].sort();
@@ -116,7 +115,6 @@ function CatalogHome() {
         <div className="eyebrow">YOUR WORKSPACE, CONNECTED</div>
         <div className="hero-heading">
           <h1>Service catalogue</h1>
-          <button className="btn request-start" onClick={() => setPickerOpen(true)}><Icon name="plus" size={17} />New request</button>
         </div>
         <p className="workspace-subtitle">Browse the services available to you and raise requests through your existing approval workflow.</p>
         <div className="search">
@@ -211,24 +209,6 @@ function CatalogHome() {
             </div>
           ) : <Empty title="No recent activity">Your submitted requests will appear here.</Empty>}
         </section>
-      )}
-      {pickerOpen && (
-        <Modal onClose={() => setPickerOpen(false)}>
-          <h2>Choose a service</h2>
-          <p className="sub" style={{ margin: "5px 0 16px" }}>Select a service from a catalogue available to you.</p>
-          {data.catalogues.map((catalogue) => (
-            <section className="picker-group" key={catalogue.id} aria-label={catalogue.name}>
-              <h3>{catalogue.name}</h3>
-              {catalogue.capabilities.flatMap((capability) => capability.options.map((option, optionIndex) => (
-                <button className="op" key={`${capability.id}-${optionIndex}`}
-                  onClick={() => { setPickerOpen(false); setPick({ catalogue, capability, optionIndex }); }}>
-                  <span>{option}<small>{capability.name}</small></span><Icon name="chev" size={14} />
-                </button>
-              )))}
-            </section>
-          ))}
-          {data.catalogues.length === 0 && <Empty title="No services are available">No catalogue services are currently visible to your account.</Empty>}
-        </Modal>
       )}
       {pick && <RequestFor pick={pick} onClose={() => setPick(null)} />}
     </>

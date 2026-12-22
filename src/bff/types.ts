@@ -1,5 +1,5 @@
 import type { AuditEntry, AuditVerification } from "../modules/audit/types";
-import type { Billing, Capability, Catalogue, CatalogueSummary, ToolEntry } from "../modules/catalogue/types";
+import type { Billing, Capability, Catalogue, CatalogueSummary, IntegrationLinks, ToolEntry } from "../modules/catalogue/types";
 import type { Notification } from "../modules/notification/types";
 import type { ProvisioningJob } from "../modules/provisioning/types";
 import type { PortalRequest } from "../modules/request/types";
@@ -12,6 +12,8 @@ export interface Profile {
   known: boolean;
   role: Role;
   teams: string[];
+  team_ids: string[];
+  catalogue_teams: { id: string; name: string; l1: string[]; l2: string[] }[];
   l1: string[];
   l2: string[];
   /** Who will be asked at each step right now, after escalation for approvers who are away. */
@@ -26,6 +28,7 @@ export interface Profile {
 
 /** GET /api/v1/bff/dashboard */
 export interface DashboardData {
+  generatedAt: string;
   catalogues: Catalogue[];
   mine: PortalRequest[];
   approvals: PortalRequest[];
@@ -46,6 +49,7 @@ export interface ServiceDetails {
   catalogue: CatalogueSummary;
   servicesProvided: Capability[];
   toolsAndResources: ToolEntry[];
+  integrationLinks: IntegrationLinks;
   team: { id: string; name: string; l1: string[]; l2: string[] } | null;
   people: { id: string; roles: string[]; away: boolean }[];
   superAdmins: string[];

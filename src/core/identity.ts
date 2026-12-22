@@ -26,21 +26,24 @@ export interface Directory {
 }
 
 const seed: Person[] = [
+  { id: "hr", name: "HR Operations", title: "People Team" },
   { id: "shraddha", name: "Shraddha Srivastava", title: "Solution Engineer" },
   { id: "aman", name: "Aman", title: "Solution Engineer" },
-  { id: "deepesh", name: "Deepesh", title: "Software Engineer" },
+  { id: "deepesh", name: "Deepesh", title: "Application Engineer" },
   { id: "shreya", name: "Shreya", title: "Solution Engineer" },
-  { id: "sol_engg_lead", name: "Sol Engg Lead", title: "Engineering Lead" },
   { id: "manpreet", name: "Manpreet", title: "Senior Manager (L1)" },
   { id: "amit", name: "Amit", title: "CTO (L2)" },
   { id: "super_admin_1", name: "Platform Admin 1", title: "Platform Administrator", admin: true },
-  { id: "super_admin_2", name: "Platform Admin 2", title: "Platform Administrator", admin: true },
 ];
 
 /** Everyone who can be picked: active people only. Updated in place by setDirectory. */
 export const people: Person[] = [...seed];
 /** Teams, for the joiner form. Updated in place by setDirectory. */
 export const teams: Team[] = [];
+/** Who can be signed in as on the demo picker. */
+export const demoIdentityOptions = people;
+/** Who an approval can be delegated to: active people who are not platform admins. Updated by setDirectory. */
+export const delegationCandidates: Person[] = people.filter((p) => !p.admin);
 /** Everyone, leavers included, so old requests and audit entries still show names. */
 const byId = new Map(seed.map((p) => [p.id, p]));
 
@@ -50,6 +53,7 @@ export function setDirectory(d: Directory): boolean {
   d.people.forEach((p) => byId.set(p.id, p));
   people.splice(0, people.length, ...d.people.filter((p) => !p.left));
   teams.splice(0, teams.length, ...d.teams);
+  delegationCandidates.splice(0, delegationCandidates.length, ...people.filter((p) => !p.admin));
   return JSON.stringify([people, teams, [...byId.values()]]) !== before;
 }
 
