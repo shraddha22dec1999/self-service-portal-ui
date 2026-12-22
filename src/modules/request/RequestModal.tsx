@@ -1,15 +1,25 @@
 import { useState } from "react";
 import { bffApi } from "../../bff/api";
-import { getErrorMessage } from "../../core/format";
-import { displayUsers, people } from "../../core/identity";
+import { dayLabel, getErrorMessage } from "../../core/format";
+import { currentPeople, displayUser, displayUsers, people } from "../../core/identity";
 import { usePortal } from "../../core/portal";
 import { ErrorNote, FieldError, Loading, Modal, RiskBadge, useLoad } from "../../core/ui";
+import type { JourneyPlan } from "../../bff/types";
 import type { Capability } from "../catalogue/types";
 import { requestApi } from "./api";
 import { OpaFields, buildOpaChange, initialOpaForm, type OpaForm, type OpaKind } from "./OpaFields";
 
 const MONTHS = Array.from({ length: 25 }, (_, i) => i);
 const DAYS = Array.from({ length: 31 }, (_, i) => i);
+const LAPTOPS = ["Windows laptop", "MacBook"];
+const LOCATIONS = ["London office", "Hybrid (London)", "Remote (UK)"];
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+const addDays = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return isoDay(d);
+};
 
 /**
  * Raise a request for one option of a capability card. For the "OPA Configurations" card it also
@@ -34,6 +44,11 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   const [directoryTargetUser, setDirectoryTargetUser] = useState("");
   const [directoryRequiredKts, setDirectoryRequiredKts] = useState("");
   const [lastWorkingDay, setLastWorkingDay] = useState("");
+  // HR registered the start date; the joiner can still correct it on the form.
+  const [startDate, setStartDate] = useState(me.person?.startDate ?? "");
+  const [jobTitle, setJobTitle] = useState(me.person?.title ?? "");
+  const [workLocation, setWorkLocation] = useState(LOCATIONS[0]);
+  const [equipment, setEquipment] = useState(LAPTOPS[0]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -46,6 +61,13 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   const joinerJourney = capability.name === "Joiner journey";
   const leaverJourney = capability.name === "Leaver journey";
   const lifecycleAction = joinerJourney || leaverJourney;
+  const plan = useLoad(() => (lifecycleAction ? bffApi.journeyPlan(user, joinerJourney ? "joiner" : "leaver") : Promise.resolve(null)),
+    [lifecycleAction, joinerJourney]);
+  const backupPerson = people.find((p) => p.id === backup.trim() || p.name.toLowerCase() === backup.trim().toLowerCase());
+  const activeAccess = data.mine.filter((r) => r.requester === user && (r.status === "ACTIVE" || r.status === "PROVISIONING")
+    && r.capability !== "Joiner journey" && r.capability !== "Leaver journey");
+  const waitingAccess = data.mine.filter((r) => r.requester === user && r.status === "PENDING_APPROVAL"
+    && r.capability !== "Leaver journey");
   const directoryAction = groupCreate || groupOwnerChange || memberChange;
   const targetedAction = directoryAction;
   const removeMember = memberChange && option === "Remove a member";
@@ -77,6 +99,13 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
     if (groupCreate && !directoryGroupDescription.trim()) errs.groupDescription = "Enter a group description.";
     if ((groupOwnerChange || memberChange) && !directoryGroupName.trim()) errs.group = "Enter the AD group name.";
     if ((groupOwnerChange || memberChange) && !directoryTargetUser.trim()) errs.targetUser = "Enter the target username.";
+    if (joinerJourney) {
+      const today = isoDay(new Date());
+      if (!startDate) errs.startDate = "Choose your start date.";
+      else if (startDate < addDays(today, -30) || startDate > addDays(today, 180))
+        errs.startDate = "Start date must be within 30 days before or 180 days after today.";
+      if (!jobTitle.trim()) errs.jobTitle = "Enter your job title.";
+    }
     if (leaverJourney && !lastWorkingDay) errs.lastWorkingDay = "Choose your last working day.";
     if (leaverJourney && lastWorkingDay && lastWorkingDay < new Date().toISOString().slice(0, 10))
       errs.lastWorkingDay = "Last working day cannot be in the past.";
@@ -113,6 +142,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
           ...((groupOwnerChange || memberChange) ? { directoryTargetUser: directoryTargetUser.trim() } : {}),
         } : {}),
         ...(leaverJourney ? { lastWorkingDay } : {}),
+        ...(joinerJourney ? { joiner: { startDate, jobTitle: jobTitle.trim(), workLocation, equipment } } : {}),
         ...(change ? { opaPath: change.path, opaValue: change.value } : {}),
       });
       await reloadData();
@@ -178,12 +208,45 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
 
       {lifecycleAction && (
         <div className="pc" style={{ marginTop: 16 }}>
-          <h3>{joinerJourney ? "Your joiner request" : "Your resignation"}</h3>
+          <h3>{joinerJourney ? "Your joining details" : "Your resignation"}</h3>
           <p className="hint">
             {joinerJourney
-              ? "You are raising this request for your own onboarding."
-              : "You are raising this request for your own resignation. Access will be removed automatically on your last working day."}
+              ? "You are raising this for your own onboarding. Once your manager approves, the portal raises your access requests and books your knowledge transfers (KTs)."
+              : "You are raising this for your own resignation. All your access is removed automatically at the end of your last working day."}
           </p>
+          {joinerJourney && me.employment !== "joining" && (
+            <div className="note" role="status">The people register does not list you as a new joiner, so OPA will refuse this request.</div>
+          )}
+          {joinerJourney && (
+            <>
+              <div className="row">
+                <div>
+                  <label className="f" htmlFor="start-date">Start date <i>*</i></label>
+                  <input className="fld" id="start-date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                  <FieldError text={errors.startDate} />
+                </div>
+                <div>
+                  <label className="f" htmlFor="job-title">Job title <i>*</i></label>
+                  <input className="fld" id="job-title" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
+                  <FieldError text={errors.jobTitle} />
+                </div>
+              </div>
+              <div className="row">
+                <div>
+                  <label className="f" htmlFor="work-location">Work location <i>*</i></label>
+                  <select className="fld" id="work-location" value={workLocation} onChange={(e) => setWorkLocation(e.target.value)}>
+                    {LOCATIONS.map((x) => <option key={x}>{x}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="f" htmlFor="equipment">Laptop <i>*</i></label>
+                  <select className="fld" id="equipment" value={equipment} onChange={(e) => setEquipment(e.target.value)}>
+                    {LAPTOPS.map((x) => <option key={x}>{x}</option>)}
+                  </select>
+                </div>
+              </div>
+            </>
+          )}
           {leaverJourney && (
             <>
               <label className="f" htmlFor="last-working-day">Last working day <i>*</i></label>
@@ -193,6 +256,9 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
               <FieldError text={errors.lastWorkingDay} />
             </>
           )}
+          <JourneyPreview joiner={joinerJourney} plan={plan} startDate={startDate} lastWorkingDay={lastWorkingDay}
+            equipment={equipment} backup={backupPerson?.id} managers={me.l1}
+            activeCount={activeAccess.length} waitingCount={waitingAccess.length} />
         </div>
       )}
 
@@ -236,9 +302,11 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
 
       <label className="f" htmlFor="bk">Backup owner <i>*</i></label>
       <input className="fld" id="bk" list="emps" value={backup} onChange={(e) => setBackup(e.target.value)} placeholder="Type a colleague's name" autoComplete="off" />
-      <datalist id="emps">{people.filter((p) => p.id !== user).map((p) => <option key={p.id} value={p.name} />)}</datalist>
+      <datalist id="emps">{currentPeople().filter((p) => p.id !== user).map((p) => <option key={p.id} value={p.name} />)}</datalist>
       <FieldError text={errors.bk} />
-      <div className="hint">Mandatory. Someone other than you who can take over this access.</div>
+      <div className="hint">{leaverJourney
+        ? "Mandatory. The colleague who takes over your work. They attend your handover KTs."
+        : "Mandatory. Someone other than you who can take over this access."}</div>
 
       <span className="lab">Approval chain</span>
       <div className="chain">
@@ -259,3 +327,51 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   );
 }
 
+/** What the journey will do once approved, from OPA's onboarding or offboarding plan. */
+function JourneyPreview({ joiner, plan, startDate, lastWorkingDay, equipment, backup, managers, activeCount, waitingCount }: {
+  joiner: boolean;
+  plan: ReturnType<typeof useLoad<JourneyPlan | null>>;
+  startDate: string;
+  lastWorkingDay: string;
+  equipment: string;
+  backup: string | undefined;
+  managers: string[];
+  activeCount: number;
+  waitingCount: number;
+}) {
+  if (plan.error) return <ErrorNote message={plan.error} onRetry={plan.reload} />;
+  if (!plan.data) return <Loading message="Loading your plan…" />;
+  const p = plan.data;
+  const base = joiner ? startDate : lastWorkingDay;
+  const trainerOf = (t: string) => t === "manager" ? displayUsers(managers.slice(0, 1)) || "Your manager"
+    : t === "leaver" ? "You" : displayUser(t);
+  const when = (day: number) => base ? dayLabel(addDays(base, day))
+    : joiner ? `Day ${day + 1}` : day === 0 ? "Last working day" : `${-day} days before your last day`;
+  return (
+    <div style={{ marginTop: 14 }}>
+      <span className="lab">What happens after approval</span>
+      {joiner ? (
+        <>
+          <p className="hint" style={{ marginTop: 4 }}>These requests are raised for you and approved by your journey ({p.teams.join(", ") || "firm-wide"} plan):</p>
+          <ul className="plan">
+            {p.access.map((a, i) => (
+              <li key={i}><b>{a.capability}</b>: {a.choice === "equipment" ? equipment : a.option}{a.group ? ` (${a.group})` : ""}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <ul className="plan">
+          <li>Your {activeCount} active access item{activeCount === 1 ? "" : "s"} and your group memberships are removed at the end of your last working day.</li>
+          <li>{waitingCount ? `${waitingCount} request${waitingCount === 1 ? "" : "s"} still waiting for approval will be cancelled then.` : "Requests still waiting for approval then will be cancelled."}</li>
+        </ul>
+      )}
+      <span className="lab">{joiner ? "Knowledge transfers booked for you" : `Handover KTs ${backup ? `with ${displayUser(backup)}` : "with your backup owner"}`}</span>
+      {p.kts.length ? (
+        <div className="tw"><table>
+          <thead><tr><th>KT</th><th>{joiner ? "Trainer" : "Run by"}</th><th>When</th></tr></thead>
+          <tbody>{p.kts.map((k) => <tr key={k.name}><td>{k.name}</td><td>{trainerOf(k.trainer)}</td><td>{when(k.day)}</td></tr>)}</tbody>
+        </table></div>
+      ) : <p className="mut">No KTs in your plan.</p>}
+    </div>
+  );
+}

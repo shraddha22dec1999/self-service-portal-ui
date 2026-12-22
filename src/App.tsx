@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { bffApi } from "./bff/api";
 import type { DashboardData, Profile } from "./bff/types";
 import { getErrorMessage } from "./core/format";
-import { clearIdentity, displayUser, initials, saveIdentity, storedIdentity } from "./core/identity";
+import { clearIdentity, displayUser, initials, saveIdentity, setPeople, storedIdentity } from "./core/identity";
+import { dayLabel } from "./core/format";
 import { MENUS, PortalContext, ROLE_LABEL, type Page, type Portal, type Route } from "./core/portal";
 import { Brand, ErrorNote, Icon, Loading } from "./core/ui";
 import { AuditPage } from "./modules/audit/AuditPage";
@@ -12,7 +13,7 @@ import { DirectoryPage } from "./modules/directory/DirectoryPage";
 import { HomePage } from "./modules/home/HomePage";
 import { KnowledgePage } from "./modules/knowledge/KnowledgePage";
 import { NotificationsPage } from "./modules/notification/NotificationsPage";
-import { AnalyticsPage, ApprovalsPage, DelegationPage, MyRequestsPage } from "./modules/request/RequestPages";
+import { AnalyticsPage, ApprovalsPage, DelegationPage, JourneysPage, MyRequestsPage } from "./modules/request/RequestPages";
 import { Login, OpaConfigPage, ProfilePage } from "./shell/ShellPages";
 import "./App.css";
 
@@ -40,8 +41,13 @@ function App() {
   }, [toastText]);
 
   const load = useCallback(async (id: string) => {
-    const [profile, dashboard] = await Promise.all([bffApi.me(id), bffApi.dashboard(id)]);
+    const profile = await bffApi.me(id);
     if (profile.id !== id) throw new Error("The portal returned a different identity. Sign in again.");
+    // Someone whose access has ended sees only the "access ended" screen: no dashboard is loaded.
+    const [dashboard, everyone] = profile.employment === "left"
+      ? [null, null]
+      : await Promise.all([bffApi.dashboard(id), bffApi.people(id).catch(() => null)]);
+    if (everyone) setPeople(everyone);
     setMe(profile);
     setData(dashboard);
   }, []);
@@ -80,6 +86,17 @@ function App() {
     setNavOpen(false);
   }
 
+  const [, setPeopleTick] = useState(0);
+  const reloadPeople = useCallback(async () => {
+    if (!user) return;
+    try {
+      setPeople(await bffApi.people(user));
+      setPeopleTick((t) => t + 1);
+    } catch {
+      // Keep the list we have; names fall back to ids.
+    }
+  }, [user]);
+
   const portal = useMemo<Portal | null>(() => {
     if (!user || !me || !data) return null;
     const canNav = (page: Page) => page === "profile" || page === "home" || page === "knowledge"
@@ -95,6 +112,7 @@ function App() {
       reloadData: async () => {
         try {
           setData(await bffApi.dashboard(user));
+          void reloadPeople();
           setLoadError("");
         } catch (e) {
           setLoadError(getErrorMessage(e));
@@ -104,7 +122,19 @@ function App() {
         setMe(await bffApi.me(user));
       },
     };
-  }, [user, me, data, route, toast]);
+  }, [user, me, data, route, toast, reloadPeople]);
+
+  if (user && me?.employment === "left") {
+    return (
+      <div className="ended" role="alert">
+        <Brand size={40} />
+        <h1 style={{ marginTop: 24 }}>Your access has ended</h1>
+        <p className="lead">{me.person?.name ?? displayUser(user)}, your leaver journey is complete{me.lastWorkingDay ? ` (last working day ${dayLabel(me.lastWorkingDay)})` : ""}. Your grants and group memberships have been removed and you can no longer raise requests.</p>
+        <p className="mut">If this is a mistake, contact the People team or your manager.</p>
+        <button className="btn ghost" style={{ marginTop: 18 }} onClick={signOut}>Sign out</button>
+      </div>
+    );
+  }
 
   if (!user || !portal) {
     if (user && !loginError) {
@@ -118,7 +148,7 @@ function App() {
   const unread = portal.data.notifications.filter((n) => !n.read).length;
   const page = canNav(route.page) ? route.page : "home";
   const section = MENUS.find((item) => item.key === page)?.label ?? "Profile";
-  const workspacePages: Page[] = ["home", "catalog", "knowledge", "details", "requests", "notifications", "approvals", "delegation", "audit"];
+  const workspacePages: Page[] = ["home", "catalog", "knowledge", "details", "requests", "notifications", "approvals", "journeys", "delegation", "audit"];
   const managementPages: Page[] = ["create", "analytics", "opa", "directory"];
 
   return (
@@ -184,6 +214,7 @@ function App() {
               : page === "requests" ? <MyRequestsPage />
               : page === "notifications" ? <NotificationsPage />
               : page === "approvals" ? <ApprovalsPage />
+              : page === "journeys" ? <JourneysPage />
               : page === "delegation" ? <DelegationPage />
               : page === "audit" ? <AuditPage />
               : page === "create" ? <CatalogCreationPage />

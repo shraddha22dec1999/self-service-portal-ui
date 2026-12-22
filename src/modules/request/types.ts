@@ -11,7 +11,7 @@ export interface ApprovalStep {
   current: boolean;
 }
 
-export type RequestStatus = "PENDING_APPROVAL" | "PROVISIONING" | "ACTIVE" | "REJECTED" | "CANCELLED" | "FAILED";
+export type RequestStatus = "PENDING_APPROVAL" | "PROVISIONING" | "ACTIVE" | "REJECTED" | "CANCELLED" | "FAILED" | "REVOKED" | "PENDING_KT";
 
 export interface PortalRequest {
   id: string;
@@ -40,6 +40,13 @@ export interface PortalRequest {
   directoryTargetUser: string | null;
   directoryRequiredKts: string[];
   lastWorkingDay: string | null;
+  /** Set on requests a joiner journey raised. */
+  parentRequestId: string | null;
+  /** Set on requests a leaver journey revoked or cancelled. */
+  closedByRequestId: string | null;
+  /** The requester's last working day, when they have resigned. */
+  requesterLeavingOn: string | null;
+  joiner: JoinerDetails | null;
   steps: ApprovalStep[];
 }
 
@@ -60,6 +67,15 @@ export interface CreateRequestInput {
   directoryTargetUser?: string;
   directoryRequiredKts?: string[];
   lastWorkingDay?: string;
+  joiner?: JoinerDetails;
 }
 
-export type Scope = "mine" | "approvals" | "decided" | "involved" | "all";
+export interface JoinerDetails {
+  startDate: string;
+  jobTitle: string;
+  workLocation: string;
+  /** "Windows laptop" or "MacBook". */
+  equipment: string;
+}
+
+export type Scope = "mine" | "approvals" | "decided" | "involved" | "lifecycle" | "all";

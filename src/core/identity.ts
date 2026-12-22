@@ -6,9 +6,18 @@ export interface Person {
   id: string;
   name: string;
   title: string;
+  teams?: string[];
+  /** From GET /api/v1/people: joiner and leaver journeys decide it. */
+  status?: "active" | "joining" | "leaving" | "left";
+  lastWorkingDay?: string | null;
+  leaverRequestId?: string | null;
+  joinerRequestId?: string | null;
+  joinerStatus?: string | null;
+  startDate?: string | null;
 }
 
-export const people: Person[] = [
+/** Used until GET /api/v1/people answers, or if it cannot be reached. */
+const fallback: Person[] = [
   { id: "hr", name: "HR Operations", title: "People Team" },
   { id: "shraddha", name: "Shraddha Srivastava", title: "Solution Engineer" },
   { id: "aman", name: "Aman", title: "Solution Engineer" },
@@ -19,10 +28,22 @@ export const people: Person[] = [
   { id: "super_admin_1", name: "Platform Admin 1", title: "Platform Administrator" },
 ];
 
-export const demoIdentityOptions = people;
-export const delegationCandidates = people.filter((p) => p.id !== "super_admin_1");
+export let people: Person[] = fallback;
+/** Everyone who can take over an approval: not a platform account, and still with the firm. */
+export let delegationCandidates: Person[] = [];
+let byId = new Map<string, Person>();
 
-const byId = new Map(people.map((p) => [p.id, p]));
+/** Replace the register with the BFF's list. Live bindings mean every import sees the new list. */
+export function setPeople(list: Person[]) {
+  people = list.length ? list : fallback;
+  delegationCandidates = people.filter((p) => p.id !== "super_admin_1" && p.status !== "left");
+  byId = new Map(people.map((p) => [p.id, p]));
+}
+setPeople(fallback);
+
+/** People who can be picked as a backup owner or a KT trainer: everyone who has not left. */
+export const currentPeople = (): Person[] => people.filter((p) => p.status !== "left");
+export const personOf = (id: string | null | undefined): Person | undefined => (id ? byId.get(id) : undefined);
 
 export const displayUser = (id: string | null | undefined): string => (id ? byId.get(id)?.name ?? id : "");
 export const displayUsers = (ids: string[]): string => ids.map(displayUser).join(", ");
@@ -47,9 +68,10 @@ export function humanize(text: string | null | undefined): string {
 
 const storageKey = "self-service-portal.identity";
 
+/** The BFF checks the saved id when the profile loads, so it is not checked here. */
 export function storedIdentity(): string {
   const saved = window.localStorage.getItem(storageKey) ?? "";
-  return byId.has(saved) ? saved : "";
+  return /^[a-z][a-z0-9_]*$/.test(saved) ? saved : "";
 }
 
 export const saveIdentity = (id: string) => window.localStorage.setItem(storageKey, id);

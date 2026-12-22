@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { bffApi } from "../bff/api";
-import { expTxt, fmt } from "../core/format";
-import { demoIdentityOptions, displayUser, displayUsers, humanize, initials, titleOf } from "../core/identity";
+import { dayLabel, expTxt, fmt } from "../core/format";
+import { displayUser, displayUsers, humanize, initials, people, setPeople, titleOf, type Person } from "../core/identity";
 import { MENUS, ROLE_LABEL, ROLE_SHORT, usePortal } from "../core/portal";
 import { Brand, ErrorNote, Loading, useLoad } from "../core/ui";
 import type { Capability } from "../modules/catalogue/types";
@@ -15,7 +15,28 @@ import { requestApi } from "../modules/request/api";
  * provider, so the demo picker chooses which sample person the BFF sees as X-User.
  */
 export function Login({ onSignIn, busy, error }: { onSignIn: (id: string) => void; busy: boolean; error: string }) {
-  const [id, setId] = useState(demoIdentityOptions[0].id);
+  const [id, setId] = useState("hr");
+  const [everyone, setEveryone] = useState<Person[]>(people);
+  // The register lists everyone with their status; it needs no sign-in, like an SSO account picker.
+  useEffect(() => {
+    let active = true;
+    bffApi.people("").then((list) => {
+      if (!active) return;
+      setPeople(list);
+      setEveryone(list);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  const groups = new Map<string, Person[]>();
+  for (const p of everyone) {
+    const key = p.status === "left" ? "Left the firm" : p.status === "joining" ? "New joiners"
+      : p.teams?.find((t) => !/ leads$/i.test(t) && t !== p.name) ?? "Leadership and platform";
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  const order = (k: string) => (k === "New joiners" ? 1 : k === "Left the firm" ? 3 : 2);
+  const label = (p: Person) => `${p.name}${p.title ? ` · ${p.title}` : ""}${p.status === "leaving" && p.lastWorkingDay ? ` · leaving ${dayLabel(p.lastWorkingDay)}` : ""}`;
   return (
     <div className="login">
       <aside className="lp">
@@ -41,9 +62,11 @@ export function Login({ onSignIn, busy, error }: { onSignIn: (id: string) => voi
           {error && <div className="err" role="alert">{error}</div>}
           <div className="or">Demo only: who SSO signs in</div>
           <select className="fld" value={id} onChange={(e) => setId(e.target.value)} aria-label="Demo identity">
-            {demoIdentityOptions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {[...groups.entries()].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0])).map(([team, list]) => (
+              <optgroup key={team} label={team}>{list.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup>
+            ))}
           </select>
-          <p className="fine">Local development has no identity provider: the person you pick is sent to the BFF as X-User. With SSO on, the BFF takes the user from the OpenID Connect token instead. After sign-in, OPA decides your role, the catalogues you see and the menus you get.</p>
+          <p className="fine">Local development has no identity provider: the person you pick is sent to the BFF as X-User. With SSO on, the BFF takes the user from the OpenID Connect token instead. After sign-in, OPA decides your role, the catalogues you see and the menus you get. People who have left see only an "access ended" screen.</p>
         </div>
       </main>
     </div>
@@ -72,6 +95,8 @@ export function ProfilePage() {
             </div>
             <dl className="kv">
               <dt>Team</dt><dd>{me.teams.join(", ") || "None"}</dd>
+              <dt>Employment</dt><dd>{me.employment === "leaving" && me.lastWorkingDay ? `Leaving on ${dayLabel(me.lastWorkingDay)}`
+                : me.employment === "joining" ? "New joiner" : "Active"}</dd>
               {me.role === "employee" ? (
                 <><dt>L1 approver</dt><dd>{displayUsers(me.l1) || "None"}</dd><dt>L2 approver</dt><dd>{displayUsers(me.l2) || "None"}</dd></>
               ) : (

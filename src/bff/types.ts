@@ -22,6 +22,13 @@ export interface Profile {
   menus: string[];
   away: boolean;
   billing: boolean;
+  /** In the People team: sees every joiner and leaver journey. */
+  hr?: boolean;
+  /** From the people register (people-service, published to OPA). */
+  person?: { name: string; title: string; status: string; teams?: string[]; startDate?: string };
+  /** From the person's joiner and leaver journeys. "left" means their access has ended. */
+  employment: "active" | "joining" | "leaving" | "left";
+  lastWorkingDay: string | null;
 }
 
 /** GET /api/v1/bff/dashboard */
@@ -40,6 +47,38 @@ export interface RequestDetails {
   jobs: ProvisioningJob[];
   catalogue: CatalogueSummary | null;
   requesterTeams: string[];
+  /** OPA's "revoke" rule for this user: HR, the requester's own L1 or L2, or a super admin, on a leaver journey. */
+  canRevoke: boolean;
+  /** Only for joiner and leaver journeys. */
+  journey?: JourneyView;
+}
+
+export interface JourneyKt {
+  name: string;
+  attendee: string;
+  trainer: string;
+  dueDate: string;
+  kind: "ONBOARDING" | "HANDOVER";
+  status: "SCHEDULED" | "COMPLETED" | "CANCELLED";
+  evidence: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+  /** OPA's complete_kt rule: the trainer, the attendee's managers, the People team or a super admin. */
+  canComplete: boolean;
+}
+
+/** What a journey did: requests it raised (joiner), requests it closed (leaver), and its KTs. */
+export interface JourneyView {
+  raised: PortalRequest[];
+  closed: PortalRequest[];
+  kts: JourneyKt[];
+}
+
+/** GET /api/v1/bff/journey-plan: what a journey will do for the signed-in person. */
+export interface JourneyPlan {
+  teams: string[];
+  access: { catalogue: string; capability: string; option: string; group?: string; choice?: string }[];
+  kts: { name: string; trainer: string; day: number }[];
 }
 
 /** GET /api/v1/bff/catalogues/{id}/details */

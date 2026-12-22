@@ -9,11 +9,14 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   REJECTED: "Rejected",
   CANCELLED: "Cancelled",
   FAILED: "Failed",
+  REVOKED: "Revoked",
+  /** Approved, but held until the person completes the KTs the group requires. Granted automatically then. */
+  PENDING_KT: "Pending KT completion",
 };
 
 export function StatusBadge({ status }: { status: RequestStatus }) {
   const cls = status === "ACTIVE" ? "ok" : status === "REJECTED" || status === "FAILED" ? "high"
-    : status === "CANCELLED" ? "gray" : status === "PROVISIONING" ? "ink" : "warn";
+    : status === "CANCELLED" || status === "REVOKED" ? "gray" : status === "PROVISIONING" ? "ink" : "warn";
   return <span className={`badge ${cls}`}>{STATUS_LABEL[status]}</span>;
 }
 

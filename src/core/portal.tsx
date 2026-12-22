@@ -3,7 +3,7 @@ import type { DashboardData, Profile } from "../bff/types";
 
 export type Page =
   | "home" | "catalog" | "knowledge" | "details" | "requests" | "notifications" | "approvals" | "delegation"
-  | "audit" | "create" | "analytics" | "opa" | "directory" | "profile";
+  | "audit" | "create" | "analytics" | "opa" | "directory" | "profile" | "journeys";
 
 export interface Route {
   page: Page;
@@ -11,7 +11,7 @@ export interface Route {
   catalogueId?: string;
   /** catalog: highlight this capability card. */
   capabilityId?: number;
-  /** requests / approvals: show this request's details. */
+  /** requests / approvals / journeys: show this request's details. */
   requestId?: string;
 }
 
@@ -23,6 +23,7 @@ export const MENUS: { key: Page; label: string; icon: "home" | "book" | "grid" |
   { key: "requests", label: "My requests", icon: "file" },
   { key: "notifications", label: "Notifications", icon: "bell" },
   { key: "approvals", label: "Approval requests", icon: "check" },
+  { key: "journeys", label: "People journeys", icon: "users" },
   { key: "delegation", label: "Delegating approver", icon: "users" },
   { key: "audit", label: "Activity & Audit", icon: "activity" },
   { key: "create", label: "Catalog creation", icon: "plus" },

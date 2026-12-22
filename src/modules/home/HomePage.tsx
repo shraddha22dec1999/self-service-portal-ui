@@ -1,4 +1,4 @@
-import { fmt, plural } from "../../core/format";
+import { dayLabel, fmt, plural } from "../../core/format";
 import { displayUser } from "../../core/identity";
 import { usePortal } from "../../core/portal";
 import { Empty, Icon } from "../../core/ui";
@@ -11,13 +11,16 @@ export function HomePage() {
   const { me, data, go, canNav } = usePortal();
   const ownRequests = data.mine.filter((request) => request.requester === me.id);
   const now = Date.parse(data.generatedAt);
+  const joiner = ownRequests.find((r) => r.capability === "Joiner journey" && r.status !== "REJECTED" && r.status !== "CANCELLED");
+  const leaver = ownRequests.find((r) => r.capability === "Leaver journey" && r.status !== "REJECTED" && r.status !== "CANCELLED");
   const activeAccess = ownRequests.filter((request) => request.status === "ACTIVE"
     && (!request.expiresAt || Date.parse(request.expiresAt) > now));
   const expiring = activeAccess
     .filter((request) => request.expiresAt && Date.parse(request.expiresAt) >= now
       && Date.parse(request.expiresAt) <= now + 30 * DAY)
     .sort((a, b) => Date.parse(a.expiresAt ?? "") - Date.parse(b.expiresAt ?? ""));
-  const openRequests = data.mine.filter((request) => request.status === "PENDING_APPROVAL" || request.status === "PROVISIONING");
+  const openRequests = data.mine.filter((request) => request.status === "PENDING_APPROVAL" || request.status === "PROVISIONING"
+    || request.status === "PENDING_KT");
   const failedRequests = ownRequests.filter((request) => request.status === "FAILED");
   const unread = data.notifications.filter((notification) => !notification.read).length;
   const approvals = [...data.approvals].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(0, 5);
@@ -37,6 +40,22 @@ export function HomePage() {
           <button className="btn ghost" onClick={() => go({ page: "knowledge" })}><Icon name="book" size={16} />Knowledge & learning</button>
         </div>
       </section>
+
+      {me.employment === "joining" && (
+        <div className="note" role="status" style={{ marginBottom: 18 }}>
+          <b>Welcome aboard.</b> {joiner
+            ? <>Your joiner journey {joiner.id} is {joiner.status === "PENDING_APPROVAL" ? "waiting for your manager" : "approved"}.{" "}
+              <button className="lnk" onClick={() => go({ page: "requests", requestId: joiner.id })}>See your access and KTs</button></>
+            : <>Start your joiner journey from the People Lifecycle catalogue: your access and inductions are set up from it.{" "}
+              <button className="lnk" onClick={() => go({ page: "catalog", catalogueId: "people_lifecycle_catalogue" })}>Start now</button></>}
+        </div>
+      )}
+      {me.employment === "leaving" && (
+        <div className="note" role="status" style={{ marginBottom: 18 }}>
+          <b>You are leaving{me.lastWorkingDay ? ` on ${dayLabel(me.lastWorkingDay)}` : ""}.</b> Your access is removed at the end of that day.{" "}
+          {leaver && <button className="lnk" onClick={() => go({ page: "requests", requestId: leaver.id })}>See your handover KTs</button>}
+        </div>
+      )}
 
       <section className="overview" aria-label="Your workspace summary">
         <SummaryStat label="Awaiting your approval" value={data.approvals.length} note="Requests needing a decision"
