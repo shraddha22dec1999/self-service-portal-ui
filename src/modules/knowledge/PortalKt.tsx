@@ -8,6 +8,7 @@ const GROUP_EXAMPLES = [
   ["Product-Confluence-Readers", "Read access to all Product Confluence spaces. Everyone in Product has it."],
   ["Product-Repository-Writers", "Its admin approves write access to Product repositories."],
   ["Product-Confluence-docs-1x2y3z-Writers", "Write access to one space, called Docs. Created when the first request is raised."],
+  ["Cloud-Account-Test-Readers", "Reader role in the Test cloud account. No ID, because the list of accounts is fixed."],
 ];
 
 /** The KT document about this portal, with the reader's confirmation. */
@@ -51,11 +52,11 @@ export function PortalKtCard() {
           <p>Group names read from left to right: whose it is, which tool, and what it allows.</p>
           <p className="mono" style={{ margin: "8px 0" }}>Team-Tool-Role<br />Team-Tool-Resource-ID-Role</p>
           <dl className="kv">
-            <dt>Team</dt><dd>The team that owns the group: Product</dd>
-            <dt>Tool</dt><dd>Repository, Jira or Confluence</dd>
+            <dt>Team</dt><dd>Who the group belongs to: Product or Cloud</dd>
+            <dt>Tool</dt><dd>Repository, Jira, Confluence or Account</dd>
             <dt>Resource</dt><dd>One repository, project or space, in lower case with dashes. Left out when the group covers all of them.</dd>
             <dt>ID</dt><dd>A short code the portal adds so that similar names never clash</dd>
-            <dt>Role</dt><dd>Readers or Writers; repositories also have Reviewers and Admins</dd>
+            <dt>Role</dt><dd>Readers or Writers; repositories also have Reviewers and Admins. Cloud accounts have Readers, Contributors and Owners</dd>
           </dl>
           <div className="tw" style={{ marginTop: 14 }}><table>
             <thead><tr><th>Example</th><th>What it means</th></tr></thead>

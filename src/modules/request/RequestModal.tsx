@@ -9,6 +9,7 @@ import { requestApi } from "./api";
 import { OpaFields, buildOpaChange, initialOpaForm, type OpaForm, type OpaKind } from "./OpaFields";
 import { lifecycleOf } from "./lifecycle";
 import { RepositoryPicker } from "./RepositoryPicker";
+import { CLOUD_CATALOGUE, cloudCard, cloudHint, isCloudAccess } from "./cloudForms";
 import { PRODUCT_CATALOGUE, PRODUCT_TEAM, productFieldsFor, roleGroupFor } from "./productForms";
 import { provisioningApi } from "../provisioning/api";
 
@@ -62,20 +63,26 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   const targetedAction = directoryAction;
   const removeMember = memberChange && option === "Remove a member";
   const productCatalogue = catalogue.id === PRODUCT_CATALOGUE;
-  const productFields = productCatalogue ? productFieldsFor(capability.name, option) : [];
+  const cloudCatalogue = catalogue.id === CLOUD_CATALOGUE;
+  const inventory = useLoad(() => (cloudCatalogue ? provisioningApi.cloud(user) : Promise.resolve(null)), [user, cloudCatalogue]);
+  const cloud = cloudCatalogue ? cloudCard(capability.name, option, inventory.data) : null;
+  // These requests can be raised for someone else.
+  const onBehalf = productCatalogue || (cloudCatalogue && isCloudAccess(capability.name));
+  const cardFields = cloud?.fields ?? (productCatalogue ? productFieldsFor(capability.name, option) : []);
+  const cardHint = cloud ? cloudHint(capability.name, option) : null;
   const roleGroup = productCatalogue ? roleGroupFor(capability.name, option) : null;
   // Only access and keys run out. Creating a space or running a workflow has no end date.
-  const fixedDuration = productCatalogue && !roleGroup
-    && !(capability.name === "Request an API key" && option !== "Revoke a key");
+  const fixedDuration = cloud?.timing === "none" || (productCatalogue && !roleGroup
+    && !(capability.name === "Request an API key" && option !== "Revoke a key"));
   const groups = useLoad(() => (roleGroup ? provisioningApi.productGroups(user) : Promise.resolve([])), [roleGroup]);
   const groupAdmin = groups.data?.find((g) => g.name === roleGroup)?.owner;
   const durationAllowed = !opa && !groupCreate && !groupOwnerChange && !removeMember && !lifecycleAction && !fixedDuration;
-  const forceTimed = memberChange && option === "Add a member for a limited time";
+  const forceTimed = cloud?.timing === "required" || (memberChange && option === "Add a member for a limited time");
   const selectedTarget = people.find((person) => person.id === targetUser);
   const duplicate = opa ? undefined : data.mine.find((request) => {
     if (request.requester !== user || request.catalogueId !== catalogue.id
         || request.capability !== capability.name || request.option !== option
-        || request.targetUser !== (productCatalogue ? targetUser : null)) return false;
+        || request.targetUser !== (onBehalf ? targetUser : null)) return false;
     const stillOpen = request.status === "PENDING_APPROVAL" || request.status === "PROVISIONING"
       || (request.status === "ACTIVE" && (!request.expiresAt || Date.parse(request.expiresAt) > Date.now()));
     if (!stillOpen) return false;
@@ -125,10 +132,12 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
     if (leaverJourney && !lastWorkingDay) errs.lastWorkingDay = "Choose your last working day.";
     if (leaverJourney && lastWorkingDay && lastWorkingDay < new Date().toISOString().slice(0, 10))
       errs.lastWorkingDay = "Last working day cannot be in the past.";
-    if (productCatalogue && !people.some((person) => person.id === targetUser && !person.left))
+    if (onBehalf && !people.some((person) => person.id === targetUser && !person.left))
       errs.targetUser = "Choose an active employee.";
-    for (const field of productFields) {
-      if (!details[field.key]?.trim()) errs[field.key] = "This is required.";
+    for (const field of cardFields) {
+      const value = details[field.key]?.trim();
+      if (!value) errs[field.key] = field.empty && !field.choices?.length ? field.empty : "This is required.";
+      else if (field.pattern && !field.pattern.test(value)) errs[field.key] = field.problem ?? "Check this value.";
     }
     if (details.projectKey?.trim() && !/^[A-Z][A-Z0-9]{1,9}$/.test(details.projectKey.trim()))
       errs.projectKey = "Use 2-10 capital letters or digits, starting with a letter.";
@@ -156,7 +165,8 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         permanent: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || joinerJourney || !durationAllowed ? true : !timed,
         months: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !durationAllowed || !timed ? 0 : months,
         days: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !durationAllowed || !timed ? 0 : days,
-        ...(productCatalogue ? { targetUser, details } : {}),
+        ...(onBehalf ? { targetUser } : {}),
+        ...(cardFields.length ? { details } : {}),
         ...(directoryAction ? {
           directoryGroupName: directoryGroupName.trim(),
           ...(groupCreate ? {
@@ -192,9 +202,9 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
       {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
       {managerOnly && <div style={{ marginTop: 12 }}><ErrorNote message="Only managers (L1 or L2) and platform admins can raise joiner and leaver requests." /></div>}
 
-      {productCatalogue && (
+      {onBehalf && (
         <div className="pc" style={{ marginTop: 16 }}>
-          <label className="f" htmlFor="target-user">On behalf of whom? <i>*</i></label>
+          <label className="f" htmlFor="target-user">{option === "Revoke access" || option === "Change a role" ? "Whose access?" : "On behalf of whom?"} <i>*</i></label>
           <select className="fld" id="target-user" value={targetUser} onChange={(e) => setTargetUser(e.target.value)}>
             <option value="">Choose an active employee…</option>
             {people.filter((person) => !person.left).map((person) => (
@@ -202,7 +212,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
             ))}
           </select>
           <FieldError text={errors.targetUser} />
-          {selectedTarget?.teamIds?.includes(PRODUCT_TEAM) && (
+          {productCatalogue && selectedTarget?.teamIds?.includes(PRODUCT_TEAM) && (
             <p className="hint">
               Everyone in Product already has read access to Product repositories, Jira and Confluence.
               Request more only when it is needed.
@@ -272,15 +282,19 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         : <OpaFields form={form} config={config.data} errors={errors} onChange={setOpaForm} />)}
       <FieldError text={errors.opa} />
 
-      {productFields.length > 0 && (
+      {cloudCatalogue && inventory.error && <ErrorNote message={inventory.error} onRetry={inventory.reload} />}
+      {cardFields.length > 0 && (
         <div className="pc" style={{ marginTop: 16 }}>
           <h3>Request details</h3>
-          {productFields.map((field) => (
+          {cardHint && <p className="hint">{cardHint}</p>}
+          {cardFields.map((field) => (
             <div key={field.key}>
               <label className="f" id={`product-${field.key}-label`} htmlFor={field.repositories ? undefined : `product-${field.key}`}>{field.label} <i>*</i></label>
               {field.repositories ? (
                 <RepositoryPicker labelledBy={`product-${field.key}-label`} value={details[field.key] ?? ""}
                   onChange={(value) => setDetails((current) => ({ ...current, [field.key]: value }))} />
+              ) : field.empty && inventory.data && !field.choices?.length ? (
+                <p className="hint" id={`product-${field.key}`}>{field.empty}</p>
               ) : field.choices ? (
                 <select className="fld" id={`product-${field.key}`} value={details[field.key] ?? ""}
                   onChange={(e) => setDetails((current) => ({ ...current, [field.key]: e.target.value }))}>
@@ -413,7 +427,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
           </span>
         ))}
       </div>
-      <div className="hint">{!roleGroup ? "Decided by OPA from your team. Approvers who are away are skipped automatically."
+      <div className="hint">{!roleGroup ? `Decided by OPA from your team. Approvers who are away are skipped automatically.${onBehalf && targetUser !== user ? " Nobody approves their own access, so a platform admin steps in if it is for an approver." : ""}`
         : groupAdmin && (groupAdmin === user || groupAdmin === targetUser)
           ? `${displayUser(groupAdmin)} is the admin of ${roleGroup} but cannot approve their own request or access, so it goes to their manager.`
           : `The admin of ${roleGroup} is notified and must approve. If they are away it goes to their manager.`}</div>

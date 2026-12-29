@@ -16,3 +16,11 @@ export interface ProductGroup {
   description: string;
   owner: string;
 }
+
+/** What the Cloud & Infrastructure cards have created. */
+export interface CloudInventory {
+  environments: { name: string; account: string; application: string; region: string; size: string;
+    requestedBy: string; requestId: string; expiresAt: string | null }[];
+  resourceGroups: { name: string; account: string; region: string; application: string; costCentre: string;
+    monthlyBudget: number; requestedBy: string; requestId: string }[];
+}
