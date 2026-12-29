@@ -10,6 +10,8 @@ export interface ProductField {
   multiline?: boolean;
   placeholder?: string;
   choices?: string[];
+  /** Pick one or more repositories from the server's list. The value is their names, comma separated. */
+  repositories?: boolean;
 }
 
 const ENVIRONMENTS = ["Development", "Test", "Production"];
@@ -21,7 +23,7 @@ const ENVIRONMENTS = ["Development", "Test", "Production"];
 export function productFieldsFor(capability: string, option: string): ProductField[] {
   switch (capability) {
     case "Grant repository access":
-      return [{ key: "repository", label: "Which repository is this request for?", placeholder: "For example mishcon/product-services" }];
+      return [{ key: "repository", label: "Which repositories do you want access to?", repositories: true }];
     case "Run GitHub workflow":
       return [
         { key: "repository", label: "Which repository is the workflow in?", placeholder: "For example mishcon/product-services" },

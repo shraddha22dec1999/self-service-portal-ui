@@ -6,6 +6,8 @@ import type { CreateRequestInput, PortalRequest, Scope } from "./types";
 export const requestApi = {
   list: (user: string, scope: Scope) =>
     request<PortalRequest[]>(user, `/api/v1/requests?${new URLSearchParams({ scope })}`),
+  repositories: (user: string) =>
+    request<{ repositories: string[]; max: number }>(user, "/api/v1/requests/repositories"),
   create: (user: string, input: CreateRequestInput) =>
     request<PortalRequest>(user, "/api/v1/requests", { method: "POST", body: input }),
   decide: (user: string, id: string, decision: "APPROVED" | "REJECTED", comment: string) =>
