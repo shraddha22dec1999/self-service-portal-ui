@@ -2,6 +2,7 @@ import { useState } from "react";
 import { bffApi } from "../../bff/api";
 import { usePortal } from "../../core/portal";
 import { Empty, ErrorNote, Icon, Loading, useLoad } from "../../core/ui";
+import { PortalKtCard } from "./PortalKt";
 
 type ResourceKind = "Learning Academy" | "Knowledge base" | "Service resource";
 interface Resource {
@@ -56,6 +57,7 @@ export function KnowledgePage() {
       <div className="ph">
         <div><h1>Knowledge & learning</h1><p className="lead">Find service documentation, knowledge articles, and linked Mishcon Learning Academy courses.</p></div>
       </div>
+      <PortalKtCard />
       <p className="hint" style={{ margin: "-4px 0 16px" }}>
         These are curated links. Academy completion is not synchronized to the portal; where access requires a completed KT, the existing approval workflow remains fail-closed.
       </p>
