@@ -8,7 +8,6 @@ import type { Capability } from "../catalogue/types";
 import { requestApi } from "./api";
 import { OpaFields, buildOpaChange, initialOpaForm, type OpaForm, type OpaKind } from "./OpaFields";
 import { lifecycleOf } from "./lifecycle";
-import { portalKtApi } from "../knowledge/api";
 import { RepositoryPicker } from "./RepositoryPicker";
 import { PRODUCT_CATALOGUE, PRODUCT_TEAM, productFieldsFor, roleGroupFor } from "./productForms";
 import { provisioningApi } from "../provisioning/api";
@@ -72,10 +71,6 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   const groupAdmin = groups.data?.find((g) => g.name === roleGroup)?.owner;
   const durationAllowed = !opa && !groupCreate && !groupOwnerChange && !removeMember && !lifecycleAction && !fixedDuration;
   const forceTimed = memberChange && option === "Add a member for a limited time";
-  // The server refuses access requests until the person has confirmed the portal KT. Joiners and leavers are exempt.
-  const ktRequired = !lifecycleAction && lifecycleOf(capability.name) === null;
-  const kt = useLoad(() => (ktRequired ? portalKtApi.status(user) : Promise.resolve(null)), [user, ktRequired]);
-  const ktMissing = ktRequired && kt.data?.completed === false;
   const selectedTarget = people.find((person) => person.id === targetUser);
   const duplicate = opa ? undefined : data.mine.find((request) => {
     if (request.requester !== user || request.catalogueId !== catalogue.id
@@ -191,10 +186,6 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
       <h2>{capability.name}</h2>
       <p className="sub" style={{ marginTop: 4 }}>{catalogue.name} · <RiskBadge risk={capability.risk} /></p>
       <div className="note"><b>You are requesting:</b> {option}</div>
-      {ktMissing && <div className="alert" role="alert" style={{ marginTop: 12 }}>
-        <span>Read and confirm the KT document before you request access. It only takes a few minutes.</span>
-        <button onClick={() => { onClose(); go({ page: "knowledge" }); }}>Read KT document</button>
-      </div>}
       {duplicate && <div className="note" role="status">
         This access is already covered by {duplicate.id}. You can request it again after that request is closed or expires.
       </div>}
@@ -429,7 +420,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
 
       <div className="mact">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
-        <button className="btn" onClick={() => void submit()} disabled={busy || managerOnly || !!duplicate || ktMissing}>{busy ? <span className="spin" /> : null}Submit request</button>
+        <button className="btn" onClick={() => void submit()} disabled={busy || managerOnly || !!duplicate}>{busy ? <span className="spin" /> : null}Submit request</button>
       </div>
     </Modal>
   );
