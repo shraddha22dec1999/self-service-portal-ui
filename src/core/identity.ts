@@ -12,6 +12,8 @@ export interface Person {
   admin?: boolean;
   /** Has left: kept for display names in history, never offered in lists. */
   left?: boolean;
+  /** OPA team ids, used to tailor Product request recommendations. */
+  teamIds?: string[];
 }
 
 export interface Team {

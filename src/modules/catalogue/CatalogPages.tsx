@@ -6,6 +6,7 @@ import { DeptLogo, Empty, ErrorNote, FieldError, Icon, Modal, RiskBadge } from "
 import { OPA_KINDS } from "../request/OpaFields";
 import { RequestModal } from "../request/RequestModal";
 import { StatusBadge } from "../request/parts";
+import { PRODUCT_CATALOGUE, PRODUCT_TEAM, recommendationsFor, type Recommendation } from "../request/productForms";
 import { catalogueApi } from "./api";
 import { GOVERNANCE_CATALOGUE, OPA_CAPABILITY, type Capability, type Catalogue, type Risk } from "./types";
 
@@ -50,6 +51,29 @@ function CapabilityCard({ catalogue, capability, highlighted, onPick }: {
         ))}
       </div>
     </article>
+  );
+}
+
+/** Requests suggested for the signed-in person's team. One click opens the form. */
+function Recommended({ items, onPick }: { items: Recommendation[]; onPick: (p: Pick) => void }) {
+  return (
+    <section className="quick-section" style={{ marginTop: 22 }} aria-labelledby="recommended-title">
+      <div className="section-heading">
+        <div>
+          <h2 id="recommended-title">Recommended for your team</h2>
+          <p>Everyone in Product already has read access to Product repositories, Jira and Confluence. These are the usual next requests.</p>
+        </div>
+      </div>
+      <div className="quick-grid">
+        {items.map((item) => (
+          <button className="quick-card" key={`${item.capability.id}-${item.optionIndex}`} onClick={() => onPick(item)}>
+            <span className="quick-icon"><Icon name="plus" size={18} /></span>
+            <span className="quick-copy"><b>{item.why}</b><small>{item.capability.name} · {item.capability.options[item.optionIndex]}</small></span>
+            <Icon name="chev" size={16} />
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -103,6 +127,7 @@ function CatalogHome() {
     const capability = catalogue.capabilities.find((item) => item.options.length > 0);
     return capability ? [{ catalogue, capability, option: capability.options[0], optionIndex: 0 }] : [];
   }).slice(0, 3);
+  const recommended = recommendationsFor(me.team_ids, data.catalogues, data.mine, me.id).slice(0, 3);
   const openRequests = data.mine.filter((request) => ["PENDING_APPROVAL", "SCHEDULED", "ACTIVE", "PROVISIONING"].includes(request.status)).length;
   const unreadNotifications = data.notifications.filter((notification) => !notification.read).length;
   const recentRequests = [...data.mine]
@@ -129,7 +154,8 @@ function CatalogHome() {
         <div className="stat"><span className="stat-label">Awaiting my approval</span><strong className="stat-value">{data.approvals.length}</strong><span className="stat-note">Needs your attention</span></div>
         <div className="stat"><span className="stat-label">Unread notifications</span><strong className="stat-value">{unreadNotifications}</strong><span className="stat-note">New updates</span></div>
       </section>
-      {!query && quickPicks.length > 0 && (
+      {!query && recommended.length > 0 && <Recommended items={recommended} onPick={setPick} />}
+      {!query && recommended.length === 0 && quickPicks.length > 0 && (
         <section className="quick-section" aria-labelledby="quick-title">
           <div className="section-heading">
             <div><h2 id="quick-title">Quick access</h2><p>Start with a service available in your catalogues.</p></div>
@@ -234,6 +260,8 @@ function CataloguePage({ id, highlight }: { id: string; highlight?: number }) {
     );
   }
   const canAdd = me.role === "admin" || c.creator === me.id;
+  const recommended = c.id === PRODUCT_CATALOGUE && me.team_ids.includes(PRODUCT_TEAM)
+    ? recommendationsFor([PRODUCT_TEAM], data.catalogues, data.mine, me.id) : [];
   const hl = c.capabilities.find((a) => a.id === highlight);
 
   return (
@@ -244,6 +272,7 @@ function CataloguePage({ id, highlight }: { id: string; highlight?: number }) {
         {canAdd && <CatalogueMenu onAddCard={() => setAdding(true)} />}
       </div>
       <p className="lead">{c.description}</p>
+      {recommended.length > 0 && <Recommended items={recommended} onPick={setPick} />}
       <div className="chips">
         <span className="chip"><DeptLogo dept={c.department} size={18} /><b>{c.department}</b></span>
         <span className="chip">Business unit: <b>{c.businessUnit}</b></span>

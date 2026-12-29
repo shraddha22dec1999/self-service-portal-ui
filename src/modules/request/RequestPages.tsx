@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { bffApi } from "../../bff/api";
 import { durTxt, expTxt, fmt, getErrorMessage } from "../../core/format";
 import { delegationCandidates, displayUser, displayUsers, humanize, teams, titleOf } from "../../core/identity";
@@ -59,7 +59,8 @@ function ActionModal({ action, onClose, onDone }: { action: Action; onClose: () 
       {action.kind === "decide" ? (
         <>
           <h2>{action.decision === "APPROVED" ? "Approve" : "Reject"} {r.id}</h2>
-          <p className="sub" style={{ marginTop: 4 }}>{requestTitle(r)} for {displayUser(r.requester)}</p>
+          <p className="sub" style={{ marginTop: 4 }}>{requestTitle(r)} · requested by {displayUser(r.requester)}
+            {r.targetUser && r.targetUser !== r.requester ? ` for ${displayUser(r.targetUser)}` : ""}</p>
           {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
           <label className="f" htmlFor="comment">Comment {action.decision === "REJECTED" ? <i>*</i> : "(optional)"}</label>
           <textarea className="fld" id="comment" value={comment} onChange={(e) => setComment(e.target.value)} />
@@ -87,18 +88,20 @@ function ActionModal({ action, onClose, onDone }: { action: Action; onClose: () 
   );
 }
 
-/** Can this user decide the request now? Mirrors OPA: the current step's approvers or a super admin, never the requester. */
+/** Can this user decide the request now? The current step's approvers or, except for group access, a super admin. Never the requester or the person it is for. */
 function canAct(r: PortalRequest, me: string, admin: boolean) {
   const cur = r.steps.find((s) => s.current);
-  return r.status === "PENDING_APPROVAL" && r.requester !== me && !!cur && (admin || cur.assignees.includes(me));
+  return r.status === "PENDING_APPROVAL" && r.requester !== me && r.targetUser !== me
+    && !!cur && ((admin && cur.level !== "Group admin") || cur.assignees.includes(me));
 }
 
 function ActionButtons({ request, onAction }: { request: PortalRequest; onAction: (a: Action) => void }) {
+  const canDelegate = request.steps.find((step) => step.current)?.level !== "Group admin";
   return (
     <div className="acts" style={{ margin: 0, flexWrap: "nowrap" }}>
       <button className="btn sm" onClick={() => onAction({ kind: "decide", request, decision: "APPROVED" })}>Approve</button>
       <button className="btn ghost sm" onClick={() => onAction({ kind: "decide", request, decision: "REJECTED" })}>Reject</button>
-      <button className="btn ghost sm" onClick={() => onAction({ kind: "delegate", request })}>Delegate</button>
+      {canDelegate && <button className="btn ghost sm" onClick={() => onAction({ kind: "delegate", request })}>Delegate</button>}
     </div>
   );
 }
@@ -148,7 +151,7 @@ export function MyRequestsPage() {
   return (
     <>
       <div className="ph">
-        <div><h1>{everyone ? "All requests" : "My requests"}</h1><p className="lead">{everyone ? "Super admins can see every request." : "Requests you raised, or where you are the backup owner."}</p></div>
+        <div><h1>{everyone ? "All requests" : "My requests"}</h1><p className="lead">{everyone ? "Super admins can see every request." : "Requests you raised, are the target employee for, or where you are the backup owner."}</p></div>
         {admin && <button className="btn ghost sm" onClick={() => setEveryone(!everyone)}>{everyone ? "Show only mine" : "Show everyone's requests"}</button>}
       </div>
       <div className="tabs">{TABS.map((t) => <button key={t} className={`tab ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>{t}</button>)}</div>
@@ -161,7 +164,7 @@ export function MyRequestsPage() {
             <Meta request={r} />
             <p className="just">&ldquo;{r.justification}&rdquo;</p>
             <Chain request={r} />
-            {cancellable(r) && r.requester === me.id && (
+            {cancellable(r) && (r.requester === me.id || r.targetUser === me.id) && (
               <div className="acts"><button className="btn ghost sm" onClick={() => void cancel(r, all.reload)}>Cancel request</button></div>
             )}
           </article>
@@ -184,18 +187,18 @@ export function ApprovalsPage() {
   return (
     <>
       <div className="ph"><div><h1>Approval requests</h1><p className="lead">
-        {me.role === "admin" ? "As a super admin you can decide any request except your own." : "Requests waiting for you. You cannot approve your own request."} Open View details to see everything about a request.
+        {me.role === "admin" ? "As a super admin you can decide any request except your own and group access, which its group admin decides." : "Requests waiting for you. You cannot approve your own request."} Open View details to see everything about a request.
       </p></div></div>
       {pending.length ? (
         <div className="tw"><table>
-          <thead><tr><th>Request</th><th>Requester</th><th>Catalogue</th><th>Risk</th><th>Waiting at</th><th>Submitted</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Request</th><th>Requester / for</th><th>Catalogue</th><th>Risk</th><th>Waiting at</th><th>Submitted</th><th>Actions</th></tr></thead>
           <tbody>
             {pending.map((r) => {
               const cur = r.steps.find((s) => s.current);
               return (
                 <tr key={r.id}>
                   <td><b>{requestTitle(r)}</b><br /><span className="mut">{r.id}</span> · <button className="lnk" onClick={() => go({ page: "approvals", requestId: r.id })}>View details</button></td>
-                  <td>{displayUser(r.requester)}</td>
+                  <td>{displayUser(r.requester)}{r.targetUser && r.targetUser !== r.requester && <><br /><span className="mut">For {displayUser(r.targetUser)}</span></>}</td>
                   <td>{r.catalogueName ?? r.catalogueId}</td>
                   <td><RiskBadge risk={r.risk} /></td>
                   <td>{cur?.level}<br /><span className="mut">{displayUsers(cur?.assignees ?? [])}</span></td>
@@ -218,7 +221,7 @@ export function ApprovalsPage() {
                 return (
                   <tr key={r.id}>
                     <td>{r.id} · {requestTitle(r)}</td>
-                    <td>{displayUser(r.requester)}</td>
+                    <td>{displayUser(r.requester)}{r.targetUser && r.targetUser !== r.requester && <><br /><span className="mut">For {displayUser(r.targetUser)}</span></>}</td>
                     <td>{s?.decision ? decisionLabel(s.decision) : ""}</td>
                     <td>{fmt(s?.decidedAt)}</td>
                     <td><button className="lnk" onClick={() => go({ page: "approvals", requestId: r.id })}>View details</button></td>
@@ -285,7 +288,7 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
         <div><StatusBadge status={r.status} /></div>
       </div>
       {canAct(r, me.id, me.role === "admin") && <div className="acts" style={{ margin: "0 0 18px" }}><ActionButtons request={r} onAction={setAction} /></div>}
-      {cancellable(r) && r.requester === me.id && (
+      {cancellable(r) && (r.requester === me.id || r.targetUser === me.id) && (
         <div className="acts" style={{ margin: "0 0 18px" }}><button className="btn ghost sm" onClick={() => void cancel(r, details.reload)}>Cancel request</button></div>
       )}
       {canRevokeLeaver && (
@@ -298,6 +301,11 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
           <dt>Catalogue</dt><dd>{r.catalogueName ?? catalogue?.name ?? r.catalogueId}</dd>
           <dt>Capability</dt><dd>{r.capability}</dd>
           <dt>Option</dt><dd>{r.option}</dd>
+          {Object.entries(r.details ?? {}).map(([key, value]) => (
+            <Fragment key={key}>
+              <dt>{key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}</dt><dd>{value}</dd>
+            </Fragment>
+          ))}
           {r.directoryGroupName && <><dt>AD group</dt><dd>{r.directoryGroupName}</dd></>}
           {r.directoryGroupDescription && <><dt>Group description</dt><dd>{r.directoryGroupDescription}</dd></>}
           {r.directoryTargetUser && <><dt>{r.capability === "Joiner journey" || r.capability === "Leaver journey"
@@ -327,6 +335,7 @@ function RequestDetailPage({ id, from }: { id: string; from: "requests" | "appro
         </dl></div>
         <div className="pc"><h3>People</h3><dl className="kv">
           <dt>Requested by</dt><dd>{person(r.requester)}</dd>
+          {r.targetUser && <><dt>Requested for</dt><dd>{person(r.targetUser)}</dd></>}
           <dt>Team</dt><dd>{requesterTeams.join(", ") || "None"}</dd>
           <dt>Backup owner</dt><dd>{person(r.backupOwner)}</dd>
           <dt>Catalogue L1</dt><dd>{displayUser(catalogue?.l1) || "—"}</dd>
