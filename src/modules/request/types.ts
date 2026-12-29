@@ -41,6 +41,7 @@ export interface PortalRequest {
   risk: string | null;
   option: string;
   requester: string;
+  targetUser: string | null;
   backupOwner: string;
   justification: string;
   permanent: boolean;
@@ -59,6 +60,7 @@ export interface PortalRequest {
   directoryGroupDescription: string | null;
   directoryTargetUser: string | null;
   directoryRequiredKts: string[];
+  details: Record<string, string>;
   lastWorkingDay: string | null;
   steps: ApprovalStep[];
   /** Set on joiner and leaver requests. */
@@ -83,6 +85,8 @@ export interface CreateRequestInput {
   directoryGroupDescription?: string;
   directoryTargetUser?: string;
   directoryRequiredKts?: string[];
+  targetUser?: string;
+  details?: Record<string, string>;
   lastWorkingDay?: string;
 }
 

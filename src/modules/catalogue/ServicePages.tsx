@@ -60,7 +60,11 @@ export function ServiceDetailsPage() {
                         <td><b>{displayUser(p.id)}</b></td>
                         <td>{titleOf(p.id)}</td>
                         <td>{p.roles.map((r) => <span key={r} className={`badge ${r === "Team member" ? "gray" : r === "Catalogue owner" ? "ink" : "warn"}`} style={{ margin: "0 6px 4px 0" }}>{r}</span>)}</td>
-                        <td>{p.away ? <span className="badge gray">Away</span> : <span className="badge ok">Available</span>}</td>
+                        <td>{p.left
+                          ? <span className="badge gray">Inactive</span>
+                          : p.away
+                            ? <span className="badge warn">Out of Office</span>
+                            : <span className="badge ok">Active</span>}</td>
                       </tr>
                     ))}
                   </tbody>

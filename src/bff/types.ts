@@ -51,7 +51,7 @@ export interface ServiceDetails {
   toolsAndResources: ToolEntry[];
   integrationLinks: IntegrationLinks;
   team: { id: string; name: string; l1: string[]; l2: string[] } | null;
-  people: { id: string; roles: string[]; away: boolean }[];
+  people: { id: string; roles: string[]; away: boolean; left: boolean }[];
   superAdmins: string[];
   billingAllowed: boolean;
   billing: Billing | null;

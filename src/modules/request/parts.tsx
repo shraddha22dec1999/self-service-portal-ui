@@ -56,6 +56,7 @@ export function Meta({ request }: { request: PortalRequest }) {
     <div className="meta">
       <span>Catalogue <b>{request.catalogueName ?? request.catalogueId}</b></span>
       <span>Requested by <b>{displayUser(request.requester)}</b></span>
+      {request.targetUser && request.targetUser !== request.requester && <span>For <b>{displayUser(request.targetUser)}</b></span>}
       <span>Backup owner <b>{displayUser(request.backupOwner)}</b></span>
       {request.person ? <>
         <span>{request.person.action === "JOIN" ? "Joiner" : "Leaver"} <b>{request.person.name}</b></span>

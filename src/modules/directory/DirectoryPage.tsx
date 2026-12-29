@@ -1,10 +1,38 @@
 import { useState } from "react";
 import { getErrorMessage } from "../../core/format";
+import { displayUser, titleOf } from "../../core/identity";
 import { usePortal } from "../../core/portal";
-import { Empty, ErrorNote, Loading, useLoad } from "../../core/ui";
-import { directoryApi } from "./api";
+import { Empty, ErrorNote, Loading, Modal, useLoad } from "../../core/ui";
+import { directoryApi, type DirectoryGroup } from "./api";
 
 const lines = (text: string) => [...new Set(text.split(/\r?\n/).map((value) => value.trim()).filter(Boolean))];
+
+/** Who is in a group right now, opened from the inventory table. */
+function MembersModal({ group, onClose }: { group: DirectoryGroup; onClose: () => void }) {
+  const { user } = usePortal();
+  const members = useLoad(() => directoryApi.members(user, group.name), [user, group.name]);
+  return (
+    <Modal onClose={onClose}>
+      <h2>{group.name}</h2>
+      <p className="sub" style={{ marginTop: 4 }}>{group.description}</p>
+      <p className="sub" style={{ margin: "4px 0 16px" }}>Group admin: <b>{displayUser(group.owner) || "Not set"}</b></p>
+      {members.error ? <ErrorNote message={members.error} onRetry={members.reload} />
+        : !members.data ? <Loading message="Loading group members…" />
+        : members.data.length ? <div className="tw"><table>
+          <thead><tr><th>Member</th><th>Added</th><th>Expires</th></tr></thead>
+          <tbody>{members.data.map((member) => (
+            <tr key={member.username}>
+              <td><b>{displayUser(member.username)}</b><br /><span className="mut">{titleOf(member.username) || member.username}</span></td>
+              <td>{new Date(member.addedAt).toLocaleString()}</td>
+              <td>{member.expiresAt ? new Date(member.expiresAt).toLocaleString() : "Never"}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+        : <Empty title="No members yet">People appear here once their access to this group is approved.</Empty>}
+      <div className="mact"><button className="btn ghost" onClick={onClose}>Close</button></div>
+    </Modal>
+  );
+}
 
 export function DirectoryPage() {
   const { user, toast, go } = usePortal();
@@ -12,6 +40,7 @@ export function DirectoryPage() {
   const groups = useLoad(() => directoryApi.groups(user, filter), [user, filter]);
   const [groupLookup, setGroupLookup] = useState("");
   const [selectedGroup, setSelectedGroup] = useState("");
+  const [viewing, setViewing] = useState<DirectoryGroup | null>(null);
   const members = useLoad(
     () => selectedGroup ? directoryApi.members(user, selectedGroup) : Promise.resolve([]),
     [user, selectedGroup],
@@ -192,15 +221,16 @@ export function DirectoryPage() {
       {groups.error ? <ErrorNote message={groups.error} onRetry={groups.reload} />
         : !groups.data ? <Loading message="Loading groups…" />
         : groups.data.length ? <div className="tw"><table>
-          <thead><tr><th>Group</th><th>Description</th><th>Required KTs</th><th>Members</th><th></th></tr></thead>
+          <thead><tr><th>Group</th><th>Description</th><th>Admin</th><th>Required KTs</th><th>Members</th><th></th></tr></thead>
           <tbody>{groups.data.map((group) => (
             <tr key={group.name}>
-              <td><b>{group.name}</b></td><td>{group.description}</td>
+              <td><b>{group.name}</b></td><td>{group.description}</td><td>{displayUser(group.owner) || "—"}</td>
               <td>{group.requiredKts.join(", ") || "None"}</td><td>{group.memberCount}</td>
-              <td><button className="lnk" onClick={() => { setGroupLookup(group.name); setSelectedGroup(group.name); }}>View members</button></td>
+              <td><button className="lnk" onClick={() => setViewing(group)}>View members</button></td>
             </tr>
           ))}</tbody>
         </table></div> : <Empty title="No groups in the local inventory">Register an existing group or request group creation through the catalogue.</Empty>}
+      {viewing && <MembersModal group={viewing} onClose={() => setViewing(null)} />}
     </>
   );
 }

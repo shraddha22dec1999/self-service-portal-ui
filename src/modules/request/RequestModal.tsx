@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { bffApi } from "../../bff/api";
 import { getErrorMessage } from "../../core/format";
-import { displayUsers, people, teams } from "../../core/identity";
+import { displayUser, displayUsers, people, teams } from "../../core/identity";
 import { usePortal } from "../../core/portal";
 import { ErrorNote, FieldError, Loading, Modal, RiskBadge, useLoad } from "../../core/ui";
 import type { Capability } from "../catalogue/types";
 import { requestApi } from "./api";
 import { OpaFields, buildOpaChange, initialOpaForm, type OpaForm, type OpaKind } from "./OpaFields";
 import { lifecycleOf } from "./lifecycle";
+import { PRODUCT_CATALOGUE, PRODUCT_TEAM, productFieldsFor, roleGroupFor } from "./productForms";
+import { provisioningApi } from "../provisioning/api";
 
 const MONTHS = Array.from({ length: 25 }, (_, i) => i);
 const DAYS = Array.from({ length: 31 }, (_, i) => i);
@@ -35,6 +37,8 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   const [timed, setTimed] = useState(true);
   const [months, setMonths] = useState(0);
   const [days, setDays] = useState(30);
+  const [targetUser, setTargetUser] = useState(user);
+  const [details, setDetails] = useState<Record<string, string>>({});
   const [backup, setBackup] = useState("");
   const [directoryGroupName, setDirectoryGroupName] = useState("");
   const [directoryGroupDescription, setDirectoryGroupDescription] = useState("");
@@ -56,17 +60,30 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
   const directoryAction = groupCreate || groupOwnerChange || memberChange;
   const targetedAction = directoryAction;
   const removeMember = memberChange && option === "Remove a member";
-  const durationAllowed = !opa && !groupCreate && !groupOwnerChange && !removeMember && !lifecycleAction;
+  const productCatalogue = catalogue.id === PRODUCT_CATALOGUE;
+  const productFields = productCatalogue ? productFieldsFor(capability.name, option) : [];
+  const roleGroup = productCatalogue ? roleGroupFor(capability.name, option) : null;
+  // Only access and keys run out. Creating a space or running a workflow has no end date.
+  const fixedDuration = productCatalogue && !roleGroup
+    && !(capability.name === "Request an API key" && option !== "Revoke a key");
+  const groups = useLoad(() => (roleGroup ? provisioningApi.productGroups(user) : Promise.resolve([])), [roleGroup]);
+  const groupAdmin = groups.data?.find((g) => g.name === roleGroup)?.owner;
+  const durationAllowed = !opa && !groupCreate && !groupOwnerChange && !removeMember && !lifecycleAction && !fixedDuration;
   const forceTimed = memberChange && option === "Add a member for a limited time";
+  const selectedTarget = people.find((person) => person.id === targetUser);
   const duplicate = opa ? undefined : data.mine.find((request) => {
     if (request.requester !== user || request.catalogueId !== catalogue.id
-        || request.capability !== capability.name || request.option !== option) return false;
+        || request.capability !== capability.name || request.option !== option
+        || request.targetUser !== (productCatalogue ? targetUser : null)) return false;
     const stillOpen = request.status === "PENDING_APPROVAL" || request.status === "PROVISIONING"
       || (request.status === "ACTIVE" && (!request.expiresAt || Date.parse(request.expiresAt) > Date.now()));
     if (!stillOpen) return false;
     const normalize = (value: string | null) => value?.trim().toLowerCase() ?? "";
-    return normalize(request.directoryGroupName) === normalize(directoryAction ? directoryGroupName : null)
-      && normalize(request.directoryTargetUser) === normalize(targetedAction ? directoryTargetUser : null);
+    const sameDetails = Object.keys(request.details ?? {}).length === Object.keys(details).length
+      && Object.entries(details).every(([key, value]) => request.details?.[key] === value);
+    return normalize(request.directoryGroupName) === normalize(directoryAction ? directoryGroupName : productCatalogue ? request.directoryGroupName : null)
+      && normalize(request.directoryTargetUser) === normalize(targetedAction ? directoryTargetUser : productCatalogue ? targetUser : null)
+      && sameDetails;
   });
 
   // Joiners and leavers.
@@ -83,7 +100,8 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
 
   const l1 = me.approvers.L1, l2 = me.approvers.L2;
   const merged = l1.length === l2.length && l1.every((x) => l2.includes(x));
-  const chain = merged ? [{ level: "L1 + L2", who: l1 }] : [{ level: "L1", who: l1 }, { level: "L2", who: l2 }];
+  const chain = roleGroup ? [{ level: "Group admin", who: groupAdmin ? [groupAdmin] : [] }]
+    : merged ? [{ level: "L1 + L2", who: l1 }] : [{ level: "L1", who: l1 }, { level: "L2", who: l2 }];
 
   async function submit() {
     const errs: Record<string, string> = {};
@@ -106,6 +124,13 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
     if (leaverJourney && !lastWorkingDay) errs.lastWorkingDay = "Choose your last working day.";
     if (leaverJourney && lastWorkingDay && lastWorkingDay < new Date().toISOString().slice(0, 10))
       errs.lastWorkingDay = "Last working day cannot be in the past.";
+    if (productCatalogue && !people.some((person) => person.id === targetUser && !person.left))
+      errs.targetUser = "Choose an active employee.";
+    for (const field of productFields) {
+      if (!details[field.key]?.trim()) errs[field.key] = "This is required.";
+    }
+    if (details.projectKey?.trim() && !/^[A-Z][A-Z0-9]{1,9}$/.test(details.projectKey.trim()))
+      errs.projectKey = "Use 2-10 capital letters or digits, starting with a letter.";
     if (durationAllowed && !lifecycle && timed && months === 0 && days === 0) errs.dur = "Choose at least 1 day or 1 month, or select permanent access.";
     let change: { path: string; value: unknown } | null = null;
     if (opa) {
@@ -127,9 +152,10 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         option,
         justification: justification.trim(),
         backupOwner: backupId,
-        permanent: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || joinerJourney ? true : !timed,
-        months: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !timed ? 0 : months,
-        days: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !timed ? 0 : days,
+        permanent: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || joinerJourney || !durationAllowed ? true : !timed,
+        months: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !durationAllowed || !timed ? 0 : months,
+        days: opa || lifecycle || groupCreate || groupOwnerChange || removeMember || lifecycleAction || !durationAllowed || !timed ? 0 : days,
+        ...(productCatalogue ? { targetUser, details } : {}),
         ...(directoryAction ? {
           directoryGroupName: directoryGroupName.trim(),
           ...(groupCreate ? {
@@ -165,6 +191,28 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
       {failure && <div style={{ marginTop: 12 }}><ErrorNote message={failure} /></div>}
       {managerOnly && <div style={{ marginTop: 12 }}><ErrorNote message="Only managers (L1 or L2) and platform admins can raise joiner and leaver requests." /></div>}
 
+      {productCatalogue && (
+        <div className="pc" style={{ marginTop: 16 }}>
+          <label className="f" htmlFor="target-user">On behalf of whom? <i>*</i></label>
+          <select className="fld" id="target-user" value={targetUser} onChange={(e) => setTargetUser(e.target.value)}>
+            <option value="">Choose an active employee…</option>
+            {people.filter((person) => !person.left).map((person) => (
+              <option key={person.id} value={person.id}>{person.name} · {person.title}</option>
+            ))}
+          </select>
+          <FieldError text={errors.targetUser} />
+          {selectedTarget?.teamIds?.includes(PRODUCT_TEAM) && (
+            <p className="hint">
+              Everyone in Product already has read access to Product repositories, Jira and Confluence.
+              Request more only when it is needed.
+            </p>
+          )}
+          {roleGroup && (
+            <p className="hint">This request changes membership in the local AD/Entra simulator after the group admin approves it; no external directory is connected.</p>
+          )}
+        </div>
+      )}
+
       {lifecycle === "JOIN" && (
         <>
           <div className="row">
@@ -194,6 +242,7 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
             </div>
           </div>
           <div className="hint">On the start date they are added to the team, so they can sign in, and get accounts and mailbox, baseline groups and MFA. A date today runs as soon as the request is approved.</div>
+          {team === "app_engg" && <div className="hint">Product recommendation: the new joiner also receives read access to Product repositories, Jira, and Confluence in the local access simulator.</div>}
         </>
       )}
       {lifecycle === "LEAVE" && (
@@ -221,6 +270,32 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         : !form || !config.data ? <Loading message="Loading what OPA holds today…" />
         : <OpaFields form={form} config={config.data} errors={errors} onChange={setOpaForm} />)}
       <FieldError text={errors.opa} />
+
+      {productFields.length > 0 && (
+        <div className="pc" style={{ marginTop: 16 }}>
+          <h3>Request details</h3>
+          {productFields.map((field) => (
+            <div key={field.key}>
+              <label className="f" htmlFor={`product-${field.key}`}>{field.label} <i>*</i></label>
+              {field.choices ? (
+                <select className="fld" id={`product-${field.key}`} value={details[field.key] ?? ""}
+                  onChange={(e) => setDetails((current) => ({ ...current, [field.key]: e.target.value }))}>
+                  <option value="">Choose…</option>
+                  {field.choices.map((choice) => <option key={choice}>{choice}</option>)}
+                </select>
+              ) : field.multiline ? (
+                <textarea className="fld" id={`product-${field.key}`} placeholder={field.placeholder} value={details[field.key] ?? ""}
+                  onChange={(e) => setDetails((current) => ({ ...current, [field.key]: e.target.value }))} />
+              ) : (
+                <input className="fld" id={`product-${field.key}`} value={details[field.key] ?? ""}
+                  onChange={(e) => setDetails((current) => ({ ...current, [field.key]: e.target.value }))}
+                  autoComplete="off" placeholder={field.placeholder} />
+              )}
+              <FieldError text={errors[field.key]} />
+            </div>
+          ))}
+        </div>
+      )}
 
       {directoryAction && (
         <div className="pc" style={{ marginTop: 16 }}>
@@ -297,18 +372,22 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
               <div className="row" style={{ marginTop: 10 }}>
                 <div>
                   <label className="f" htmlFor="mo" style={{ marginTop: 0 }}>Months</label>
-                  <select className="fld" id="mo" value={months} onChange={(e) => setMonths(Number(e.target.value))}>
+                  <select className="fld" id="mo" value={months} onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setMonths(next);
+                    if (next === 0 && days === 0) setDays(1);
+                  }}>
                     {MONTHS.map((x) => <option key={x} value={x}>{x}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="f" htmlFor="dy" style={{ marginTop: 0 }}>Days</label>
                   <select className="fld" id="dy" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-                    {DAYS.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {DAYS.map((x) => <option key={x} value={x} disabled={x === 0 && months === 0}>{x}</option>)}
                   </select>
                 </div>
               </div>
-              <div className="hint">Use 0 months to ask for a few days, for example 10 or 20 days.</div>
+              <div className="hint">Use 0 months to ask for a few days, for example 10 or 20 days. Months and days cannot both be 0.</div>
             </>
           )}
           <FieldError text={errors.dur} />
@@ -326,11 +405,14 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
         {chain.map((s, i) => (
           <span key={s.level} style={{ display: "contents" }}>
             {i > 0 && <span className="mut">&rarr;</span>}
-            <span className="step"><b>{s.level}</b> {displayUsers(s.who)}</span>
+            <span className="step"><b>{s.level}</b> {displayUsers(s.who) || (roleGroup ? `of ${roleGroup}` : "")}</span>
           </span>
         ))}
       </div>
-      <div className="hint">Decided by OPA from your team. Approvers who are away are skipped automatically.</div>
+      <div className="hint">{!roleGroup ? "Decided by OPA from your team. Approvers who are away are skipped automatically."
+        : groupAdmin && (groupAdmin === user || groupAdmin === targetUser)
+          ? `${displayUser(groupAdmin)} is the admin of ${roleGroup} but cannot approve their own request or access, so it goes to their manager.`
+          : `The admin of ${roleGroup} is notified and must approve. If they are away it goes to their manager.`}</div>
 
       <div className="mact">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
