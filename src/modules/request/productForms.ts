@@ -12,6 +12,11 @@ export interface ProductField {
   choices?: string[];
   /** Pick one or more repositories from the server's list. The value is their names, comma separated. */
   repositories?: boolean;
+  /** The text to show when there is nothing to choose from. */
+  empty?: string;
+  /** What the value must look like, and what to say when it does not. */
+  pattern?: RegExp;
+  problem?: string;
 }
 
 const ENVIRONMENTS = ["Development", "Test", "Production"];

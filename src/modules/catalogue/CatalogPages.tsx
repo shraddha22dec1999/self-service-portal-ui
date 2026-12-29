@@ -7,7 +7,9 @@ import { OPA_KINDS } from "../request/OpaFields";
 import { RequestModal } from "../request/RequestModal";
 import { StatusBadge } from "../request/parts";
 import { PRODUCT_CATALOGUE, PRODUCT_TEAM, recommendationsFor, type Recommendation } from "../request/productForms";
+import { CLOUD_CATALOGUE } from "../request/cloudForms";
 import { catalogueApi } from "./api";
+import { CloudInventoryPanel } from "./CloudInventory";
 import { GOVERNANCE_CATALOGUE, OPA_CAPABILITY, type Capability, type Catalogue, type Risk } from "./types";
 
 type Pick = { catalogue: Catalogue; capability: Capability; optionIndex: number };
@@ -284,6 +286,7 @@ function CataloguePage({ id, highlight }: { id: string; highlight?: number }) {
       <div className="grid">
         {c.capabilities.map((a) => <CapabilityCard key={a.id} catalogue={c} capability={a} highlighted={a.id === highlight} onPick={setPick} />)}
       </div>
+      {c.id === CLOUD_CATALOGUE && <CloudInventoryPanel />}
       {pick && <RequestFor pick={pick} onClose={() => setPick(null)} />}
       {adding && <AddCardModal catalogue={c} onClose={() => setAdding(false)} />}
     </>
