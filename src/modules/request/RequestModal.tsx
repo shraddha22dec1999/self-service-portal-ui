@@ -8,6 +8,7 @@ import type { Capability } from "../catalogue/types";
 import { requestApi } from "./api";
 import { OpaFields, buildOpaChange, initialOpaForm, type OpaForm, type OpaKind } from "./OpaFields";
 import { lifecycleOf } from "./lifecycle";
+import { RepositoryPicker } from "./RepositoryPicker";
 import { PRODUCT_CATALOGUE, PRODUCT_TEAM, productFieldsFor, roleGroupFor } from "./productForms";
 import { provisioningApi } from "../provisioning/api";
 
@@ -276,8 +277,11 @@ export function RequestModal({ catalogue, capability, option, opa, onClose }: {
           <h3>Request details</h3>
           {productFields.map((field) => (
             <div key={field.key}>
-              <label className="f" htmlFor={`product-${field.key}`}>{field.label} <i>*</i></label>
-              {field.choices ? (
+              <label className="f" id={`product-${field.key}-label`} htmlFor={field.repositories ? undefined : `product-${field.key}`}>{field.label} <i>*</i></label>
+              {field.repositories ? (
+                <RepositoryPicker labelledBy={`product-${field.key}-label`} value={details[field.key] ?? ""}
+                  onChange={(value) => setDetails((current) => ({ ...current, [field.key]: value }))} />
+              ) : field.choices ? (
                 <select className="fld" id={`product-${field.key}`} value={details[field.key] ?? ""}
                   onChange={(e) => setDetails((current) => ({ ...current, [field.key]: e.target.value }))}>
                   <option value="">Choose…</option>
