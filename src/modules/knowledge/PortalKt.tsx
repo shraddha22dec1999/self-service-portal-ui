@@ -19,10 +19,10 @@ export function PortalKtCard() {
     <section className="pc">
       <div className="r1">
         <h3>KT: Introduction to the Self Service Portal</h3>
-        {status.data && <span className={`badge ${status.data.completed ? "ok" : "warn"}`}>
-          {status.data.completed ? "Read and confirmed" : "Not confirmed yet"}</span>}
+        {status.data && <span className={`badge ${status.data.completed ? "ok" : "gray"}`}>
+          {status.data.completed ? "Read and confirmed" : "Optional"}</span>}
       </div>
-      <p style={{ color: "var(--ink2)", marginBottom: 14 }}>What this portal does, how requests are approved, and how ADO groups are named. You need to read and confirm it before you can request access.</p>
+      <p style={{ color: "var(--ink2)", marginBottom: 14 }}>What this portal does, how requests are approved, and how ADO groups are named. Reading it is recommended, not required.</p>
       <button className="btn sm" onClick={() => setOpen(true)}>{status.data?.completed ? "Open KT document" : "Read KT document"}</button>
       {open && (
         <Modal onClose={() => setOpen(false)}>
@@ -42,7 +42,6 @@ export function PortalKtCard() {
 
           <h3 style={{ margin: "18px 0 6px" }}>How to request access</h3>
           <ol style={{ paddingLeft: 20, margin: 0 }}>
-            <li>Read this document and confirm at the end. Requests are blocked until you do, except joiner and leaver requests.</li>
             <li>Open Service Catalog, choose a card and pick what you want to do.</li>
             <li>Say who it is for, what it is for and how long it is needed.</li>
             <li>Follow progress under My requests. You cannot approve your own request.</li>
